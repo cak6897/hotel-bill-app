@@ -21,9 +21,8 @@ jobs:
           done
           echo "repository never became fetchable"; exit 1
 
-      - uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Clone repository (plain clone auto-negotiates the repo's SHA-256 format)
+        run: git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - uses: actions/setup-java@v4
         with:

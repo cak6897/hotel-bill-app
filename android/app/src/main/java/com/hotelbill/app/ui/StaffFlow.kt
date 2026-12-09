@@ -56,7 +56,26 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Start order") }
         } else {
-            order?.let { BillSummary(it) }
+            order?.let { st ->
+                BillSummary(state = st, staff = true, onItemStatus = { line, newStatus ->
+                    scope.launch {
+                        runCatching {
+                            ApiClient.api.updateItemStatus(auth, orderId!!, line.id, ItemStatusRequest(newStatus))
+                        }.onSuccess { order = it }.onFailure { error = it.message }
+                    }
+                })
+                if (st.status == "BILLED" && st.payment?.status != "PAID") {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                runCatching { ApiClient.api.payDirect(auth, orderId!!) }
+                                    .onSuccess { order = it }.onFailure { error = it.message }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Mark UPI payment received (hotel QR)") }
+                }
+            }
             HorizontalDivider()
             Text("Add items", style = MaterialTheme.typography.titleMedium)
             LazyColumn(modifier = Modifier.weight(1f)) {
@@ -98,13 +117,29 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
 }
 
 @Composable
-fun BillSummary(state: OrderState) {
+fun BillSummary(
+    state: OrderState,
+    staff: Boolean = false,
+    onItemStatus: ((BillLine, String) -> Unit)? = null
+) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Order #${state.order_id} · ${state.table_ref} · ${state.status}", style = MaterialTheme.typography.titleMedium)
         state.lines.forEach { line ->
-            Row(Modifier.fillMaxWidth()) {
-                Text("${line.name} × ${line.qty}", Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${line.name} × ${line.qty}")
+                    Text(line.status, style = MaterialTheme.typography.bodySmall)
+                }
                 Text(paiseToString(line.line_paise))
+                if (staff && onItemStatus != null) {
+                    Spacer(Modifier.width(8.dp))
+                    if (line.status == "ORDERED") {
+                        TextButton(onClick = { onItemStatus(line, "SERVED") }) { Text("Served") }
+                    }
+                    if (line.status == "SERVED") {
+                        TextButton(onClick = { onItemStatus(line, "COMPLETED") }) { Text("Done") }
+                    }
+                }
             }
         }
         HorizontalDivider()
@@ -124,6 +159,6 @@ fun BillSummary(state: OrderState) {
         if (state.invoice_number.isNotEmpty()) {
             Text("Invoice: ${state.invoice_number}", style = MaterialTheme.typography.bodySmall)
         }
-        state.payment?.let { Text("Payment: ${it.status ?: "-"} ${it.method ?: ""}", style = MaterialTheme.typography.bodySmall) }
+        state.payment?.let { Text("Payment: ${it.status ?: "-"} ${it.method ?: it.provider ?: ""}", style = MaterialTheme.typography.bodySmall) }
     }
 }

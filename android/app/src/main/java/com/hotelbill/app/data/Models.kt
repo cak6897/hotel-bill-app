@@ -37,11 +37,35 @@ data class BillLine(
     val unit_paise: Int,
     val qty: Int,
     val gst_rate_bp: Int,
-    val line_paise: Long
+    val line_paise: Long,
+    val status: String = "ORDERED"
+)
+
+// Kitchen display row: clubbed quantities per menu item across live orders.
+@Serializable
+data class KitchenItem(
+    val menu_item_id: Int,
+    val name: String,
+    val ordered_qty: Int = 0,
+    val served_qty: Int = 0,
+    val completed_qty: Int = 0
+)
+
+@Serializable
+data class ItemStatusRequest(val status: String)
+
+// Direct-UPI payment info for the hotel's own QR (default payment path).
+@Serializable
+data class UpiInfo(
+    val upi_available: Boolean = false,
+    val upi_id: String? = null,
+    val upi_intent: String? = null,
+    val total_paise: Long = 0
 )
 
 @Serializable
 data class PaymentInfo(
+    val provider: String? = null,
     val status: String? = null,
     val amount_paise: Long? = null,
     val provider_payment_id: String? = null,

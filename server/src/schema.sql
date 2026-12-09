@@ -96,3 +96,11 @@ CREATE INDEX IF NOT EXISTS idx_orders_hotel_status ON orders(hotel_id, status);
 CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity, entity_id);
+
+-- v2: kitchen item states, chef role, direct UPI payments (idempotent)
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS upi_id TEXT;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ORDERED';
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS state_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_role_check;
+ALTER TABLE staff ADD CONSTRAINT staff_role_check
+  CHECK (role IN ('owner','manager','waiter','cashier','chef'));

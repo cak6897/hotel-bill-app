@@ -6,17 +6,20 @@ import { broadcast } from '../ws.js';
 
 const router = Router();
 
+const ITEM_STATUSES = ['ORDERED', 'SERVED', 'COMPLETED'];
+
 async function loadOrderState(orderId) {
   const order = await query('SELECT * FROM orders WHERE id = $1', [orderId]);
   if (!order.rows[0]) return null;
   const items = await query(
-    `SELECT oi.id, oi.menu_item_id, oi.name_snapshot AS name, oi.unit_paise, oi.qty, oi.gst_rate_bp
+    `SELECT oi.id, oi.menu_item_id, oi.name_snapshot AS name, oi.unit_paise, oi.qty, oi.gst_rate_bp,
+            oi.status, oi.state_at
      FROM order_items oi WHERE oi.order_id = $1 ORDER BY oi.id`,
     [orderId]
   );
   const bill = computeBill(items.rows);
   const payment = await query(
-    `SELECT status, amount_paise, provider_payment_id, method FROM payments
+    `SELECT provider, status, amount_paise, provider_payment_id, method FROM payments
      WHERE order_id = $1 ORDER BY id DESC LIMIT 1`,
     [orderId]
   );
@@ -36,6 +39,30 @@ async function emitOrderUpdate(orderId) {
   const state = await loadOrderState(orderId);
   if (state) broadcast(orderId, { type: 'order.updated', version: state.version, order: state });
   return state;
+}
+
+// Single writer for "order is paid": records the payment trail, flips the
+// order to PAID, completes kitchen items and fans out to all three profiles.
+// Used by BOTH payment paths: direct hotel UPI and Razorpay webhook.
+async function markOrderPaid(orderId, provider, providerRef, method, actorType, actorId) {
+  const order = await query('SELECT status FROM orders WHERE id = $1', [orderId]);
+  if (!order.rows[0]) return null;
+  if (order.rows[0].status === 'PAID') return loadOrderState(orderId);
+
+  const state = await loadOrderState(orderId);
+  await query(
+    `INSERT INTO payments (order_id, provider, provider_ref, amount_paise, status, method, paid_at)
+     VALUES ($1,$2,$3,$4,'PAID',$5, now())`,
+    [orderId, provider, providerRef || null, state.total_paise, method || null]
+  );
+  await query(
+    `UPDATE order_items SET status = 'COMPLETED', state_at = now()
+     WHERE order_id = $1 AND status <> 'COMPLETED'`,
+    [orderId]
+  );
+  await query('UPDATE orders SET status = $1, version = version + 1 WHERE id = $2', ['PAID', orderId]);
+  await audit(actorType, actorId, 'payment_received', 'order', orderId, { provider, method });
+  return emitOrderUpdate(orderId);
 }
 
 // Staff creates an order for a table/room.
@@ -78,8 +105,8 @@ router.post('/:id/items', requireAuth(['owner', 'manager', 'waiter', 'cashier'])
       return res.json(await loadOrderState(orderId));
     }
     await query(
-      `INSERT INTO order_items (order_id, menu_item_id, name_snapshot, unit_paise, qty, gst_rate_bp, idempotency_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      `INSERT INTO order_items (order_id, menu_item_id, name_snapshot, unit_paise, qty, gst_rate_bp, idempotency_key, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'ORDERED')`,
       [orderId, item.rows[0].id, item.rows[0].name, item.rows[0].price_paise, qty, item.rows[0].gst_rate_bp, key]
     );
     await query('UPDATE orders SET version = version + 1 WHERE id = $1', [orderId]);
@@ -98,6 +125,34 @@ router.get('/:id', async (req, res) => {
   const state = await loadOrderState(Number(req.params.id));
   if (!state) return res.status(404).json({ error: 'not found' });
   res.json(state);
+});
+
+// Manager/waiter advance a line item: ORDERED -> SERVED -> COMPLETED.
+// Visible live in staff, kitchen and customer profiles.
+router.post('/:id/items/:itemId/status',
+  requireAuth(['owner', 'manager', 'waiter']), async (req, res) => {
+  const orderId = Number(req.params.id);
+  const itemId = Number(req.params.itemId);
+  const status = String(req.body.status || '').toUpperCase();
+  if (!ITEM_STATUSES.includes(status)) return res.status(400).json({ error: 'invalid status' });
+
+  const order = await query('SELECT id, hotel_id, status FROM orders WHERE id = $1', [orderId]);
+  if (!order.rows[0]) return res.status(404).json({ error: 'order not found' });
+  if (order.rows[0].hotel_id !== req.auth.hotelId) return res.status(403).json({ error: 'wrong hotel' });
+  if (['PAID', 'VOID'].includes(order.rows[0].status)) {
+    return res.status(409).json({ error: `order is ${order.rows[0].status}` });
+  }
+
+  const r = await query(
+    `UPDATE order_items SET status = $1, state_at = now()
+     WHERE id = $2 AND order_id = $3 RETURNING id`,
+    [status, itemId, orderId]
+  );
+  if (!r.rows[0]) return res.status(404).json({ error: 'item not in order' });
+
+  await query('UPDATE orders SET version = version + 1 WHERE id = $1', [orderId]);
+  await audit('staff', req.auth.staffId, 'item_status', 'order_item', itemId, { status, order_id: orderId });
+  res.json(await emitOrderUpdate(orderId));
 });
 
 // Raise the bill.
@@ -125,4 +180,4 @@ router.post('/:id/void', requireAuth(['owner', 'manager']), async (req, res) => 
   res.json(await emitOrderUpdate(orderId));
 });
 
-export { router as ordersRouter, loadOrderState };
+export { router as ordersRouter, loadOrderState, emitOrderUpdate, markOrderPaid };

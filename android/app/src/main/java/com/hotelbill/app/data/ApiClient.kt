@@ -48,6 +48,30 @@ interface HotelBillApi {
     @POST("orders/{id}/bill")
     suspend fun raiseBill(@Header("Authorization") auth: String, @Path("id") orderId: Int): OrderState
 
+    @POST("orders/{id}/items/{itemId}/status")
+    suspend fun updateItemStatus(
+        @Header("Authorization") auth: String,
+        @Path("id") orderId: Int,
+        @Path("itemId") itemId: Int,
+        @Body body: ItemStatusRequest
+    ): OrderState
+
+    @POST("orders/{id}/pay-direct")
+    suspend fun payDirect(
+        @Header("Authorization") auth: String,
+        @Path("id") orderId: Int,
+        @Body body: Map<String, String> = emptyMap()
+    ): OrderState
+
+    @GET("payments/{orderId}/upi")
+    suspend fun upiInfo(
+        @Header("Authorization") auth: String,
+        @Path("orderId") orderId: Int
+    ): UpiInfo
+
+    @GET("kitchen")
+    suspend fun kitchen(@Header("Authorization") auth: String): List<KitchenItem>
+
     @GET("orders/{id}")
     suspend fun orderState(@Path("id") orderId: Int): OrderState
 

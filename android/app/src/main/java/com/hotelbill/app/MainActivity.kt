@@ -16,6 +16,7 @@ import com.hotelbill.app.data.ApiClient
 import com.hotelbill.app.data.SessionStore
 import com.hotelbill.app.data.StaffLoginRequest
 import com.hotelbill.app.ui.CustomerFlow
+import com.hotelbill.app.ui.KitchenFlow
 import com.hotelbill.app.ui.StaffFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -30,7 +31,11 @@ class MainViewModel : ViewModel() {
         if (!::session.isInitialized) {
             session = SessionStore(context.applicationContext)
             if (session.token.isNotEmpty()) {
-                role.value = if (session.role == "customer") "customer" else "staff"
+                role.value = when (session.role) {
+                    "customer" -> "customer"
+                    "chef" -> "chef"
+                    else -> "staff"
+                }
             }
         }
     }
@@ -64,6 +69,7 @@ class MainActivity : ComponentActivity() {
                 when (role) {
                     "customer" -> CustomerFlow(session = vm.session, onDone = { vm.role.value = "select" })
                     "staff" -> StaffFlow(session = vm.session, onDone = { vm.role.value = "select" })
+                    "chef" -> KitchenFlow(session = vm.session, onDone = { vm.role.value = "select" })
                     else -> RoleSelect(vm)
                 }
             }

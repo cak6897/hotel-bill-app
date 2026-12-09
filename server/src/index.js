@@ -5,6 +5,7 @@ import { authRouter } from './routes/auth.js';
 import { menuRouter } from './routes/menu.js';
 import { ordersRouter } from './routes/orders.js';
 import { paymentsRouter } from './routes/payments.js';
+import { kitchenRouter } from './routes/kitchen.js';
 import { attachWs } from './ws.js';
 
 const app = express();
@@ -25,6 +26,7 @@ app.use('/auth', authRouter);
 app.use('/menu', menuRouter);
 app.use('/orders', ordersRouter);
 app.use('/payments', paymentsRouter);
+app.use('/kitchen', kitchenRouter);
 
 // naive per-IP rate limit for OTP endpoints (upgrade to Redis limiter at scale)
 const hits = new Map();

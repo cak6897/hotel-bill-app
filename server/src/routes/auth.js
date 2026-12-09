@@ -78,6 +78,8 @@ router.post('/dev/seed', async (_req, res) => {
   const pinHash = crypto.createHash('sha256').update('1234' + (process.env.JWT_SECRET || '')).digest('hex');
   const s = await query('INSERT INTO staff (hotel_id, name, pin_hash, role) VALUES ($1,$2,$3,$4) RETURNING id',
     [hotelId, 'Ramesh', pinHash, 'waiter']);
+  const c = await query('INSERT INTO staff (hotel_id, name, pin_hash, role) VALUES ($1,$2,$3,$4) RETURNING id',
+    [hotelId, 'Chef Suresh', pinHash, 'chef']);
   const items = [
     ['Masala Dosa', 12000, 500, '1905'], ['Paneer Butter Masala', 28000, 500, '2106'],
     ['Butter Naan', 4500, 500, '1905'], ['Masala Chai', 3000, 500, '2101']
@@ -87,7 +89,7 @@ router.post('/dev/seed', async (_req, res) => {
       [hotelId, name, price, gst, hsn]);
   }
   await audit('system', null, 'seed', 'hotel', hotelId);
-  res.json({ hotelId, hotelCode: apiKey, staffId: s.rows[0].id, demoPin: '1234' });
+  res.json({ hotelId, hotelCode: apiKey, staffId: s.rows[0].id, chefId: c.rows[0].id, demoPin: '1234' });
 });
 
 async function sendSms(phone, text) {

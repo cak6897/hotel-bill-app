@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 // QR/order code and watches the bill stream in over WebSocket in real time.
 @Composable
 fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -99,7 +100,30 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
                  color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             BillSummary(order!!)
             if (order!!.status == "BILLED" && order!!.payment?.status != "PAID") {
+                // DEFAULT: pay the hotel directly on its own UPI QR.
                 Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching { ApiClient.api.upiInfo("Bearer ${session.token}", order!!.order_id) }
+                                .onSuccess { info ->
+                                    val intent = info.upi_intent?.let { uri ->
+                                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+                                    }
+                                    if (intent != null) {
+                                        runCatching { context.startActivity(intent) }
+                                            .onFailure { error = "No UPI app installed. Pay at counter: ${info.upi_id ?: "-"}" }
+                                    } else {
+                                        error = "Hotel UPI not configured. Pay at the counter."
+                                    }
+                                }
+                                .onFailure { error = it.message }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Pay ${paiseToString(order!!.total_paise)} via hotel UPI QR") }
+
+                // ALTERNATE: pay through the vendor's Razorpay gateway.
+                OutlinedButton(
                     onClick = {
                         scope.launch {
                             runCatching { ApiClient.api.createPayment("Bearer ${session.token}", order!!.order_id) }
@@ -108,7 +132,7 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Pay ${paiseToString(order!!.total_paise)}") }
+                ) { Text("Pay online (Razorpay)") }
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

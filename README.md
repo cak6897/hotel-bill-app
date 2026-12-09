@@ -35,3 +35,18 @@ Open `android/` in Android Studio, set `API_BASE_URL` in
 - Customer OTP is sent **once**, on first verification; returning customers
   reuse a stored token (zero recurring SMS cost).
 - Every action lands in `audit_log`; every payment in `payments`.
+
+## v2 additions
+
+- **Kitchen chef profile** (role `chef`): clubbed per-item quantities across
+  all live orders (`GET /kitchen`), auto-refreshing every 5s. Read-only.
+- **Item lifecycle** `ORDERED → SERVED → COMPLETED` set by manager/waiter
+  (`POST /orders/:id/items/:itemId/status`), visible live in all three
+  profiles via the order WebSocket event.
+- **Default payment = hotel's own UPI QR**: `GET /payments/:orderId/upi`
+  returns the hotel's `upi://pay` intent; customer opens any UPI app; staff
+  confirms receipt (`POST /orders/:id/pay-direct`). Set the hotel's VPA in
+  `hotels.upi_id`. **Razorpay remains available** as the alternate gateway
+  path; a captured Razorpay webhook marks the order PAID automatically
+  (and completes kitchen items) through the same `markOrderPaid` writer.
+- Migrations in `schema.sql` are idempotent — run `node src/migrate.js` again.
