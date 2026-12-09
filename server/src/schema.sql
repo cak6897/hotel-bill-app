@@ -1,0 +1,98 @@
+CREATE TABLE IF NOT EXISTS hotels (
+  id            SERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  gstin         TEXT,
+  city          TEXT NOT NULL,
+  api_key       TEXT NOT NULL UNIQUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS staff (
+  id            SERIAL PRIMARY KEY,
+  hotel_id      INT NOT NULL REFERENCES hotels(id),
+  name          TEXT NOT NULL,
+  pin_hash      TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('owner','manager','waiter','cashier')),
+  active        BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE TABLE IF NOT EXISTS menu_items (
+  id            SERIAL PRIMARY KEY,
+  hotel_id      INT NOT NULL REFERENCES hotels(id),
+  name          TEXT NOT NULL,
+  price_paise   INT NOT NULL CHECK (price_paise >= 0),
+  gst_rate_bp   INT NOT NULL DEFAULT 500,          -- basis points: 500 = 5%
+  hsn_sac       TEXT,
+  category      TEXT NOT NULL DEFAULT 'food',
+  available     BOOLEAN NOT NULL DEFAULT true,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (hotel_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id            SERIAL PRIMARY KEY,
+  phone         TEXT NOT NULL UNIQUE,
+  verified_at   TIMESTAMPTZ,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS otp_codes (
+  phone         TEXT PRIMARY KEY,
+  code_hash     TEXT NOT NULL,
+  expires_at    TIMESTAMPTZ NOT NULL,
+  attempts      INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id            SERIAL PRIMARY KEY,
+  hotel_id      INT NOT NULL REFERENCES hotels(id),
+  table_ref     TEXT NOT NULL,
+  customer_id   INT REFERENCES customers(id),
+  status        TEXT NOT NULL DEFAULT 'OPEN'
+                CHECK (status IN ('OPEN','BILLED','PAID','VOID')),
+  version       INT NOT NULL DEFAULT 0,             -- increments per event; WS resync cursor
+  created_by    INT REFERENCES staff(id),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id            SERIAL PRIMARY KEY,
+  order_id      INT NOT NULL REFERENCES orders(id),
+  menu_item_id  INT NOT NULL REFERENCES menu_items(id),
+  name_snapshot TEXT NOT NULL,
+  unit_paise    INT NOT NULL,
+  qty           INT NOT NULL CHECK (qty > 0),
+  gst_rate_bp   INT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (order_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id            SERIAL PRIMARY KEY,
+  order_id      INT NOT NULL REFERENCES orders(id),
+  provider      TEXT NOT NULL DEFAULT 'razorpay',
+  provider_ref  TEXT UNIQUE,                        -- razorpay order id
+  provider_payment_id TEXT UNIQUE,                  -- razorpay payment id
+  amount_paise  INT NOT NULL,
+  status        TEXT NOT NULL CHECK (status IN ('CREATED','PAID','FAILED','REFUNDED')),
+  method        TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_at       TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id            BIGSERIAL PRIMARY KEY,
+  actor_type    TEXT NOT NULL,                      -- staff | system | customer
+  actor_id      INT,
+  action        TEXT NOT NULL,
+  entity        TEXT NOT NULL,
+  entity_id     INT,
+  detail        JSONB NOT NULL DEFAULT '{}',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_hotel_status ON orders(hotel_id, status);
+CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity, entity_id);

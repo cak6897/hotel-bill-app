@@ -1,0 +1,128 @@
+import { Router } from 'express';
+import { query, audit } from '../db.js';
+import { requireAuth } from '../auth.js';
+import { computeBill, formatInvoiceNumber } from '../tax.js';
+import { broadcast } from '../ws.js';
+
+const router = Router();
+
+async function loadOrderState(orderId) {
+  const order = await query('SELECT * FROM orders WHERE id = $1', [orderId]);
+  if (!order.rows[0]) return null;
+  const items = await query(
+    `SELECT oi.id, oi.menu_item_id, oi.name_snapshot AS name, oi.unit_paise, oi.qty, oi.gst_rate_bp
+     FROM order_items oi WHERE oi.order_id = $1 ORDER BY oi.id`,
+    [orderId]
+  );
+  const bill = computeBill(items.rows);
+  const payment = await query(
+    `SELECT status, amount_paise, provider_payment_id, method FROM payments
+     WHERE order_id = $1 ORDER BY id DESC LIMIT 1`,
+    [orderId]
+  );
+  const inv = formatInvoiceNumber(order.rows[0].hotel_id, orderId, order.rows[0].created_at);
+  return {
+    order_id: orderId,
+    status: order.rows[0].status,
+    version: order.rows[0].version,
+    table_ref: order.rows[0].table_ref,
+    invoice_number: inv,
+    ...bill,
+    payment: payment.rows[0] || null
+  };
+}
+
+async function emitOrderUpdate(orderId) {
+  const state = await loadOrderState(orderId);
+  if (state) broadcast(orderId, { type: 'order.updated', version: state.version, order: state });
+  return state;
+}
+
+// Staff creates an order for a table/room.
+router.post('/', requireAuth(['owner', 'manager', 'waiter', 'cashier']), async (req, res) => {
+  const { table_ref, customer_id } = req.body;
+  const r = await query(
+    `INSERT INTO orders (hotel_id, table_ref, customer_id, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [req.auth.hotelId, String(table_ref || 'T-1'), customer_id || null, req.auth.staffId]
+  );
+  await audit('staff', req.auth.staffId, 'create_order', 'order', r.rows[0].id, { table_ref });
+  await emitOrderUpdate(r.rows[0].id);
+  res.json(await loadOrderState(r.rows[0].id));
+});
+
+// Add an item. Server recomputes price + GST from menu; client price is ignored.
+// Client sends Idempotency-Key header; retries are safe.
+router.post('/:id/items', requireAuth(['owner', 'manager', 'waiter', 'cashier']), async (req, res) => {
+  const orderId = Number(req.params.id);
+  const key = req.headers['idempotency-key'];
+  if (!key) return res.status(400).json({ error: 'idempotency-key header required' });
+
+  const order = await query('SELECT id, hotel_id, status FROM orders WHERE id = $1', [orderId]);
+  if (!order.rows[0]) return res.status(404).json({ error: 'order not found' });
+  if (order.rows[0].hotel_id !== req.auth.hotelId) return res.status(403).json({ error: 'wrong hotel' });
+  if (order.rows[0].status !== 'OPEN') return res.status(409).json({ error: `order is ${order.rows[0].status}` });
+
+  const item = await query(
+    `SELECT id, name, price_paise, gst_rate_bp FROM menu_items WHERE id = $1 AND hotel_id = $2 AND available = true`,
+    [Number(req.body.menu_item_id), req.auth.hotelId]
+  );
+  if (!item.rows[0]) return res.status(400).json({ error: 'menu item not available' });
+  const qty = Math.max(1, Number(req.body.qty || 1));
+
+  try {
+    await query('BEGIN');
+    const dup = await query(
+      'SELECT id FROM order_items WHERE order_id = $1 AND idempotency_key = $2', [orderId, key]);
+    if (dup.rows[0]) {
+      await query('COMMIT');
+      return res.json(await loadOrderState(orderId));
+    }
+    await query(
+      `INSERT INTO order_items (order_id, menu_item_id, name_snapshot, unit_paise, qty, gst_rate_bp, idempotency_key)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [orderId, item.rows[0].id, item.rows[0].name, item.rows[0].price_paise, qty, item.rows[0].gst_rate_bp, key]
+    );
+    await query('UPDATE orders SET version = version + 1 WHERE id = $1', [orderId]);
+    await query('COMMIT');
+  } catch (e) {
+    await query('ROLLBACK');
+    throw e;
+  }
+  await audit('staff', req.auth.staffId, 'add_item', 'order', orderId,
+    { menu_item_id: req.body.menu_item_id, qty, key });
+  res.json(await emitOrderUpdate(orderId));
+});
+
+// Full current state (also used for resync after WS reconnect).
+router.get('/:id', async (req, res) => {
+  const state = await loadOrderState(Number(req.params.id));
+  if (!state) return res.status(404).json({ error: 'not found' });
+  res.json(state);
+});
+
+// Raise the bill.
+router.post('/:id/bill', requireAuth(['owner', 'manager', 'waiter', 'cashier']), async (req, res) => {
+  const orderId = Number(req.params.id);
+  const r = await query(
+    `UPDATE orders SET status = 'BILLED', version = version + 1
+     WHERE id = $1 AND hotel_id = $2 AND status = 'OPEN' RETURNING id`,
+    [orderId, req.auth.hotelId]
+  );
+  if (!r.rows[0]) return res.status(409).json({ error: 'order not open' });
+  await audit('staff', req.auth.staffId, 'raise_bill', 'order', orderId);
+  res.json(await emitOrderUpdate(orderId));
+});
+
+router.post('/:id/void', requireAuth(['owner', 'manager']), async (req, res) => {
+  const orderId = Number(req.params.id);
+  const r = await query(
+    `UPDATE orders SET status = 'VOID', version = version + 1
+     WHERE id = $1 AND hotel_id = $2 AND status IN ('OPEN','BILLED') RETURNING id`,
+    [orderId, req.auth.hotelId]
+  );
+  if (!r.rows[0]) return res.status(409).json({ error: 'cannot void' });
+  await audit('staff', req.auth.staffId, 'void_order', 'order', orderId);
+  res.json(await emitOrderUpdate(orderId));
+});
+
+export { router as ordersRouter, loadOrderState };

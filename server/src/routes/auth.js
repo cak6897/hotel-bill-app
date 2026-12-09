@@ -1,0 +1,103 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import { query, audit } from '../db.js';
+import { signToken, requireAuth } from '../auth.js';
+
+const router = Router();
+
+// Customer: OTP is sent ONLY on first-ever verification. Afterwards the app
+// keeps a long-lived refresh token, so no SMS cost on repeat visits.
+router.post('/customer/otp/request', async (req, res) => {
+  const phone = String(req.body.phone || '').replace(/\D/g, '');
+  if (!/^(\+?91)?[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'invalid phone' });
+  const normalized = phone.slice(-10);
+
+  const existing = await query('SELECT verified_at FROM customers WHERE phone = $1', [normalized]);
+  if (existing.rows[0]?.verified_at) {
+    return res.json({ otp_required: false });   // returning customer: no SMS
+  }
+
+  const code = String(crypto.randomInt(100000, 999999));
+  const hash = crypto.createHash('sha256').update(code + (process.env.JWT_SECRET || '')).digest('hex');
+  await query(
+    `INSERT INTO otp_codes (phone, code_hash, expires_at, attempts) VALUES ($1,$2, now() + interval '5 minutes', 0)
+     ON CONFLICT (phone) DO UPDATE SET code_hash = $2, expires_at = now() + interval '5 minutes', attempts = 0`,
+    [normalized, hash]
+  );
+  await sendSms(normalized, `${code} is your verification code. Never share it.`);
+  return res.json({ otp_required: true });
+});
+
+router.post('/customer/otp/verify', async (req, res) => {
+  const phone = String(req.body.phone || '').replace(/\D/g, '').slice(-10);
+  const code = String(req.body.code || '');
+  const row = await query('SELECT code_hash, expires_at, attempts FROM otp_codes WHERE phone = $1', [phone]);
+  const otp = row.rows[0];
+  if (!otp || otp.attempts >= 5) return res.status(429).json({ error: 'too many attempts' });
+  const hash = crypto.createHash('sha256').update(code + (process.env.JWT_SECRET || '')).digest('hex');
+  if (otp.code_hash !== hash || new Date(otp.expires_at) < new Date()) {
+    await query('UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1', [phone]);
+    return res.status(401).json({ error: 'invalid otp' });
+  }
+  const cust = await query(
+    `INSERT INTO customers (phone, verified_at) VALUES ($1, now())
+     ON CONFLICT (phone) DO UPDATE SET verified_at = now() RETURNING id`,
+    [phone]
+  );
+  await query('DELETE FROM otp_codes WHERE phone = $1', [phone]);
+  await audit('customer', cust.rows[0].id, 'verified', 'customer', cust.rows[0].id);
+  const token = signToken({ role: 'customer', customerId: cust.rows[0].id });
+  return res.json({ token, customerId: cust.rows[0].id });
+});
+
+// Staff login: hotel code + staff PIN. Role is embedded in the JWT.
+router.post('/staff/login', async (req, res) => {
+  const { hotelCode, staffId, pin } = req.body;
+  const hotel = await query('SELECT id FROM hotels WHERE api_key = $1', [String(hotelCode || '')]);
+  if (!hotel.rows[0]) return res.status(401).json({ error: 'invalid hotel code' });
+  const staff = await query(
+    'SELECT id, role, hotel_id FROM staff WHERE id = $1 AND hotel_id = $2 AND active = true',
+    [Number(staffId), hotel.rows[0].id]
+  );
+  if (!staff.rows[0]) return res.status(401).json({ error: 'invalid staff' });
+  const pinHash = crypto.createHash('sha256').update(String(pin || '') + (process.env.JWT_SECRET || '')).digest('hex');
+  const pinRow = await query('SELECT pin_hash FROM staff WHERE id = $1', [staff.rows[0].id]);
+  const ok = crypto.timingSafeEqual(Buffer.from(pinHash), Buffer.from(pinRow.rows[0].pin_hash));
+  if (!ok) return res.status(401).json({ error: 'invalid pin' });
+  await audit('staff', staff.rows[0].id, 'login', 'hotel', hotel.rows[0].id);
+  const token = signToken({ role: staff.rows[0].role, staffId: staff.rows[0].id, hotelId: staff.rows[0].hotel_id });
+  return res.json({ token, role: staff.rows[0].role, hotelId: staff.rows[0].hotel_id });
+});
+
+// Demo/dev seeding: creates a hotel, staff and menu. Remove in production.
+router.post('/dev/seed', async (_req, res) => {
+  const apiKey = crypto.randomBytes(4).toString('hex');
+  const h = await query('INSERT INTO hotels (name, gstin, city, api_key) VALUES ($1,$2,$3,$4) RETURNING id',
+    ['Demo Hotel', '08ABCDE1234F1Z5', 'Jaipur', apiKey]);
+  const hotelId = h.rows[0].id;
+  const pinHash = crypto.createHash('sha256').update('1234' + (process.env.JWT_SECRET || '')).digest('hex');
+  const s = await query('INSERT INTO staff (hotel_id, name, pin_hash, role) VALUES ($1,$2,$3,$4) RETURNING id',
+    [hotelId, 'Ramesh', pinHash, 'waiter']);
+  const items = [
+    ['Masala Dosa', 12000, 500, '1905'], ['Paneer Butter Masala', 28000, 500, '2106'],
+    ['Butter Naan', 4500, 500, '1905'], ['Masala Chai', 3000, 500, '2101']
+  ];
+  for (const [name, price, gst, hsn] of items) {
+    await query('INSERT INTO menu_items (hotel_id, name, price_paise, gst_rate_bp, hsn_sac) VALUES ($1,$2,$3,$4,$5)',
+      [hotelId, name, price, gst, hsn]);
+  }
+  await audit('system', null, 'seed', 'hotel', hotelId);
+  res.json({ hotelId, hotelCode: apiKey, staffId: s.rows[0].id, demoPin: '1234' });
+});
+
+async function sendSms(phone, text) {
+  const url = process.env.SMS_PROVIDER_URL;
+  if (!url) { console.log(`[sms:dev] ${phone}: ${text}`); return; }   // dev: log, zero cost
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Key ${process.env.SMS_PROVIDER_KEY}` },
+    body: JSON.stringify({ phone, text })
+  });
+}
+
+export { router as authRouter, requireAuth };
