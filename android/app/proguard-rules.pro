@@ -1,3 +1,5 @@
 -keepattributes *Annotation*
 -keep class com.hotelbill.app.data.** { *; }
 -keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
