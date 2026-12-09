@@ -11,6 +11,15 @@ const router = Router();
 // the vendor. Returns the hotel's UPI intent URI for the customer's scanner.
 router.get('/:orderId/upi', requireAuth(['owner', 'manager', 'waiter', 'cashier', 'customer']), async (req, res) => {
   const orderId = Number(req.params.orderId);
+  const orderRow = await query('SELECT hotel_id, customer_id FROM orders WHERE id = $1', [orderId]);
+  if (!orderRow.rows[0]) return res.status(404).json({ error: 'order not found' });
+  if (req.auth.role === 'customer') {
+    if (orderRow.rows[0].customer_id !== null && orderRow.rows[0].customer_id !== req.auth.customerId) {
+      return res.status(403).json({ error: 'wrong customer' });
+    }
+  } else if (orderRow.rows[0].hotel_id !== req.auth.hotelId) {
+    return res.status(403).json({ error: 'wrong hotel' });
+  }
   const state = await loadOrderState(orderId);
   if (!state) return res.status(404).json({ error: 'order not found' });
 
@@ -31,6 +40,11 @@ router.get('/:orderId/upi', requireAuth(['owner', 'manager', 'waiter', 'cashier'
 //   provider "cash" -> guest handed cash at the counter
 router.post('/:orderId/pay-direct', requireAuth(['owner', 'manager', 'cashier']), async (req, res) => {
   const orderId = Number(req.params.orderId);
+  const orderRow = await query('SELECT hotel_id FROM orders WHERE id = $1', [orderId]);
+  if (!orderRow.rows[0]) return res.status(404).json({ error: 'order not found' });
+  if (orderRow.rows[0].hotel_id !== req.auth.hotelId) {
+    return res.status(403).json({ error: 'wrong hotel' });
+  }
   const state = await loadOrderState(orderId);
   if (!state) return res.status(404).json({ error: 'order not found' });
   if (state.status !== 'BILLED') return res.status(409).json({ error: 'bill not raised' });
@@ -48,6 +62,15 @@ router.post('/:orderId/pay-direct', requireAuth(['owner', 'manager', 'cashier'])
 // = server-computed total.
 router.post('/:orderId/create', requireAuth(['owner', 'manager', 'waiter', 'cashier', 'customer']), async (req, res) => {
   const orderId = Number(req.params.orderId);
+  const orderRow = await query('SELECT hotel_id, customer_id FROM orders WHERE id = $1', [orderId]);
+  if (!orderRow.rows[0]) return res.status(404).json({ error: 'order not found' });
+  if (req.auth.role === 'customer') {
+    if (orderRow.rows[0].customer_id !== null && orderRow.rows[0].customer_id !== req.auth.customerId) {
+      return res.status(403).json({ error: 'wrong customer' });
+    }
+  } else if (orderRow.rows[0].hotel_id !== req.auth.hotelId) {
+    return res.status(403).json({ error: 'wrong hotel' });
+  }
   const state = await loadOrderState(orderId);
   if (!state) return res.status(404).json({ error: 'order not found' });
   if (state.status !== 'BILLED') return res.status(409).json({ error: 'bill not raised' });
@@ -83,26 +106,50 @@ router.post('/:orderId/create', requireAuth(['owner', 'manager', 'waiter', 'cash
 
 // Razorpay webhook: authoritative for the gateway path. HMAC-verified.
 // On capture, markOrderPaid flips the order to PAID and completes items.
-router.post('/webhook/razorpay', express_raw_body, async (req, res) => {
+router.post('/webhook/razorpay', async (req, res) => {
   const sig = req.headers['x-razorpay-signature'];
+  if (!req.rawBody || !sig) return res.status(401).json({ error: 'bad signature' });
   const expected = crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET || '')
     .update(req.rawBody).digest('hex');
-  if (sig !== expected) return res.status(401).json({ error: 'bad signature' });
+  const sigBuffer = Buffer.from(String(sig));
+  const expectedBuffer = Buffer.from(expected);
+  if (sigBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(sigBuffer, expectedBuffer)) {
+    return res.status(401).json({ error: 'bad signature' });
+  }
 
-  const evt = JSON.parse(req.rawBody);
+  let evt;
+  try {
+    evt = JSON.parse(req.rawBody.toString('utf8'));
+  } catch {
+    return res.status(400).json({ error: 'invalid JSON' });
+  }
   const p = evt.payload?.payment?.entity;
   if (!p) return res.json({ ok: true });
 
   if (evt.event === 'payment.captured') {
+    const payment = await query(
+      `SELECT id, order_id, amount_paise, status
+       FROM payments WHERE provider_ref = $1 LIMIT 1`,
+      [p.order_id]
+    );
+    if (!payment.rows[0]) return res.json({ ok: true });
+    if (p.currency !== 'INR' || Number(p.amount) !== payment.rows[0].amount_paise) {
+      await query(
+        `UPDATE payments SET status='FAILED', provider_payment_id=$1
+         WHERE id=$2 AND status='CREATED'`,
+        [p.id, payment.rows[0].id]
+      );
+      await audit('system', null, 'payment_amount_mismatch', 'payment',
+        payment.rows[0].id, { provider_ref: p.order_id, payment_id: p.id,
+          captured_amount: p.amount, expected_amount: payment.rows[0].amount_paise });
+      return res.status(400).json({ error: 'amount mismatch' });
+    }
     await query(
       `UPDATE payments SET status='PAID', provider_payment_id=$1, method=$2, paid_at=now()
        WHERE provider_ref=$3 AND status='CREATED'`,
       [p.id, p.method, p.order_id]);
-    const o = await query(
-      `SELECT order_id FROM payments WHERE provider_ref=$1 LIMIT 1`, [p.order_id]);
-    if (o.rows[0]) {
-      await markOrderPaid(o.rows[0].order_id, 'razorpay', p.order_id, p.method, 'system', null);
-    }
+    await markOrderPaid(payment.rows[0].order_id, 'razorpay', p.order_id, p.method, 'system', null);
   } else if (evt.event === 'payment.failed') {
     await query(
       `UPDATE payments SET status='FAILED', provider_payment_id=$1 WHERE provider_ref=$2 AND status='CREATED'`,
@@ -114,16 +161,16 @@ router.post('/webhook/razorpay', express_raw_body, async (req, res) => {
 
 // Payment trail for an order (audit view).
 router.get('/:orderId/trail', requireAuth(['owner', 'manager']), async (req, res) => {
+  const orderRow = await query('SELECT hotel_id FROM orders WHERE id = $1',
+    [Number(req.params.orderId)]);
+  if (!orderRow.rows[0]) return res.status(404).json({ error: 'order not found' });
+  if (orderRow.rows[0].hotel_id !== req.auth.hotelId) {
+    return res.status(403).json({ error: 'wrong hotel' });
+  }
   const rows = await query(
     `SELECT * FROM payments WHERE order_id = $1 ORDER BY id`,
     [Number(req.params.orderId)]);
   res.json(rows.rows);
 });
-
-function express_raw_body(req, res, next) {
-  let data = [];
-  req.on('data', c => data.push(c));
-  req.on('end', () => { req.rawBody = Buffer.concat(data); next(); });
-}
 
 export { router as paymentsRouter };

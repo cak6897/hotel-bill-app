@@ -35,8 +35,8 @@ Open `android/` in Android Studio, set `API_BASE_URL` in
 - All money in paise (integers). GST rates in basis points (500 = 5%).
 - The **server** computes every total; clients only render.
 - Every bill mutation requires an `Idempotency-Key` header; retries are safe.
-- Customer OTP is sent **once**, on first verification; returning customers
-  reuse a stored token (zero recurring SMS cost).
+- Customer OTP is required for each new login; the app stores the short-lived
+  JWT locally until the user logs out or it expires.
 - Every action lands in `audit_log`; every payment in `payments`.
 
 ## v2 additions
@@ -48,7 +48,7 @@ Open `android/` in Android Studio, set `API_BASE_URL` in
   profiles via the order WebSocket event.
 - **Default payment = hotel's own UPI QR**: `GET /payments/:orderId/upi`
   returns the hotel's `upi://pay` intent; customer opens any UPI app; staff
-  confirms receipt (`POST /orders/:id/pay-direct`). Set the hotel's VPA in
+  confirms receipt (`POST /payments/:orderId/pay-direct`). Set the hotel's VPA in
   `hotels.upi_id`. **Razorpay remains available** as the alternate gateway
   path; a captured Razorpay webhook marks the order PAID automatically
   (and completes kitchen items) through the same `markOrderPaid` writer.
@@ -64,7 +64,7 @@ category. Existing rows with other categories are migrated to `Lunch`.
 ## v2.2 — payments & reports
 
 - **Cash payment**: staff (owner/manager/cashier) can confirm a bill as paid
-  by **cash at the counter** (`POST /orders/:id/pay-direct` with
+  by **cash at the counter** (`POST /payments/:orderId/pay-direct` with
   `provider: "cash"`) alongside the hotel's own UPI QR (`provider: "upi"`).
   Customer app shows the cash-at-counter option too. Razorpay remains the
   alternate gateway; all three channels flow through the same payment trail

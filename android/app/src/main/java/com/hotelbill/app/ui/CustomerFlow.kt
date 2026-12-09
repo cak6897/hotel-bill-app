@@ -12,7 +12,7 @@ import com.hotelbill.app.data.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Customer profile: one-time phone OTP, then joins an order via the table's
+// Customer profile: phone OTP, then joins an order via the table's
 // QR/order code and watches the bill stream in over WebSocket in real time.
 @Composable
 fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
@@ -55,7 +55,7 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
 
         if (session.token.isEmpty()) {
             if (!otpStage) {
-                Text("Verify your phone once — you won't need an OTP again.")
+                Text("Verify your phone to start this session.")
                 OutlinedTextField(phone, { phone = it }, label = { Text("Mobile number") }, modifier = Modifier.fillMaxWidth())
                 Button(
                     onClick = {

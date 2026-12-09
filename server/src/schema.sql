@@ -110,3 +110,11 @@ UPDATE menu_items SET category = 'Lunch' WHERE category NOT IN ('Beverages','Bre
 ALTER TABLE menu_items DROP CONSTRAINT IF EXISTS menu_items_category_check;
 ALTER TABLE menu_items ADD CONSTRAINT menu_items_category_check
   CHECK (category IN ('Beverages','Breakfast','Lunch','Dinner'));
+
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_status_check;
+ALTER TABLE order_items ADD CONSTRAINT order_items_status_check
+  CHECK (status IN ('ORDERED','SERVED','COMPLETED'));
+
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_provider_ref_key;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_razorpay_provider_ref
+  ON payments(provider_ref) WHERE provider = 'razorpay' AND provider_ref IS NOT NULL;

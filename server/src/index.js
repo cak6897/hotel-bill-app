@@ -11,6 +11,10 @@ import { attachWs } from './ws.js';
 
 const app = express();
 
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'change-me-64-random-bytes') {
+  throw new Error('JWT_SECRET must be configured');
+}
+
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use((req, res, next) => {

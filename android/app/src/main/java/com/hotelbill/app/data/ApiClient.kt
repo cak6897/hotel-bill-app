@@ -58,10 +58,10 @@ interface HotelBillApi {
         @Body body: ItemStatusRequest
     ): OrderState
 
-    @POST("orders/{id}/pay-direct")
+    @POST("payments/{orderId}/pay-direct")
     suspend fun payDirect(
         @Header("Authorization") auth: String,
-        @Path("id") orderId: Int,
+        @Path("orderId") orderId: Int,
         @Body body: Map<String, String> = emptyMap()
     ): OrderState
 

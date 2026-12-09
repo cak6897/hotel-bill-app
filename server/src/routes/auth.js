@@ -12,11 +12,6 @@ router.post('/customer/otp/request', async (req, res) => {
   if (!/^(\+?91)?[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'invalid phone' });
   const normalized = phone.slice(-10);
 
-  const existing = await query('SELECT verified_at FROM customers WHERE phone = $1', [normalized]);
-  if (existing.rows[0]?.verified_at) {
-    return res.json({ otp_required: false });   // returning customer: no SMS
-  }
-
   const code = String(crypto.randomInt(100000, 999999));
   const hash = crypto.createHash('sha256').update(code + (process.env.JWT_SECRET || '')).digest('hex');
   await query(
@@ -71,6 +66,9 @@ router.post('/staff/login', async (req, res) => {
 
 // Demo/dev seeding: creates a hotel, staff and menu. Remove in production.
 router.post('/dev/seed', async (_req, res) => {
+  if (process.env.NODE_ENV === 'production' || process.env.DEV_SEED_ENABLED !== 'true') {
+    return res.status(404).json({ error: 'not found' });
+  }
   const apiKey = crypto.randomBytes(4).toString('hex');
   const h = await query('INSERT INTO hotels (name, gstin, city, api_key) VALUES ($1,$2,$3,$4) RETURNING id',
     ['Demo Hotel', '08ABCDE1234F1Z5', 'Jaipur', apiKey]);

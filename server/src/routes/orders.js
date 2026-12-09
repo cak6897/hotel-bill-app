@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { query, audit } from '../db.js';
+import { query, audit, withTransaction } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { computeBill, formatInvoiceNumber } from '../tax.js';
 import { broadcast } from '../ws.js';
@@ -45,23 +45,53 @@ async function emitOrderUpdate(orderId) {
 // order to PAID, completes kitchen items and fans out to all three profiles.
 // Used by BOTH payment paths: direct hotel UPI and Razorpay webhook.
 async function markOrderPaid(orderId, provider, providerRef, method, actorType, actorId) {
-  const order = await query('SELECT status FROM orders WHERE id = $1', [orderId]);
-  if (!order.rows[0]) return null;
-  if (order.rows[0].status === 'PAID') return loadOrderState(orderId);
+  await withTransaction(async (client) => {
+    const order = await client.query('SELECT status FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
+    if (!order.rows[0]) return;
+    if (order.rows[0].status === 'PAID') return;
+    if (order.rows[0].status !== 'BILLED') throw new Error('order is not billable');
 
-  const state = await loadOrderState(orderId);
-  await query(
-    `INSERT INTO payments (order_id, provider, provider_ref, amount_paise, status, method, paid_at)
-     VALUES ($1,$2,$3,$4,'PAID',$5, now())`,
-    [orderId, provider, providerRef || null, state.total_paise, method || null]
-  );
-  await query(
-    `UPDATE order_items SET status = 'COMPLETED', state_at = now()
-     WHERE order_id = $1 AND status <> 'COMPLETED'`,
-    [orderId]
-  );
-  await query('UPDATE orders SET status = $1, version = version + 1 WHERE id = $2', ['PAID', orderId]);
-  await audit(actorType, actorId, 'payment_received', 'order', orderId, { provider, method });
+    const items = await client.query(
+      'SELECT unit_paise, qty, gst_rate_bp FROM order_items WHERE order_id = $1',
+      [orderId]
+    );
+    const state = computeBill(items.rows);
+    if (provider === 'razorpay') {
+      const existing = await client.query(
+        `SELECT id FROM payments
+         WHERE order_id = $1 AND provider = 'razorpay' AND provider_ref = $2 AND status = 'PAID'`,
+        [orderId, providerRef]
+      );
+      if (!existing.rows[0]) {
+        await client.query(
+          `INSERT INTO payments (order_id, provider, provider_ref, amount_paise, status, method, paid_at)
+           VALUES ($1,$2,$3,$4,'PAID',$5, now())`,
+          [orderId, provider, providerRef || null, state.total_paise, method || null]
+        );
+      }
+    } else {
+      await client.query(
+        `INSERT INTO payments (order_id, provider, provider_ref, amount_paise, status, method, paid_at)
+         VALUES ($1,$2,$3,$4,'PAID',$5, now())`,
+        [orderId, provider, providerRef || null, state.total_paise, method || null]
+      );
+    }
+    await client.query(
+      `UPDATE order_items SET status = 'COMPLETED', state_at = now()
+       WHERE order_id = $1 AND status <> 'COMPLETED'`,
+      [orderId]
+    );
+    await client.query(
+      'UPDATE orders SET status = $1, version = version + 1 WHERE id = $2',
+      ['PAID', orderId]
+    );
+    await client.query(
+      `INSERT INTO audit_log (actor_type, actor_id, action, entity, entity_id, detail)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [actorType, actorId, 'payment_received', 'order', orderId,
+       JSON.stringify({ provider, method })]
+    );
+  });
   return emitOrderUpdate(orderId);
 }
 
@@ -94,35 +124,54 @@ router.post('/:id/items', requireAuth(['owner', 'manager', 'waiter', 'cashier'])
     [Number(req.body.menu_item_id), req.auth.hotelId]
   );
   if (!item.rows[0]) return res.status(400).json({ error: 'menu item not available' });
-  const qty = Math.max(1, Number(req.body.qty || 1));
+  const qty = Number(req.body.qty || 1);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 999) {
+    return res.status(400).json({ error: 'qty must be an integer from 1 to 999' });
+  }
 
-  try {
-    await query('BEGIN');
-    const dup = await query(
-      'SELECT id FROM order_items WHERE order_id = $1 AND idempotency_key = $2', [orderId, key]);
-    if (dup.rows[0]) {
-      await query('COMMIT');
-      return res.json(await loadOrderState(orderId));
-    }
-    await query(
+  await withTransaction(async (client) => {
+    const dup = await client.query(
+      'SELECT id FROM order_items WHERE order_id = $1 AND idempotency_key = $2',
+      [orderId, key]
+    );
+    if (dup.rows[0]) return;
+    await client.query(
       `INSERT INTO order_items (order_id, menu_item_id, name_snapshot, unit_paise, qty, gst_rate_bp, idempotency_key, status)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'ORDERED')`,
       [orderId, item.rows[0].id, item.rows[0].name, item.rows[0].price_paise, qty, item.rows[0].gst_rate_bp, key]
     );
-    await query('UPDATE orders SET version = version + 1 WHERE id = $1', [orderId]);
-    await query('COMMIT');
-  } catch (e) {
-    await query('ROLLBACK');
-    throw e;
-  }
+    await client.query('UPDATE orders SET version = version + 1 WHERE id = $1', [orderId]);
+  });
   await audit('staff', req.auth.staffId, 'add_item', 'order', orderId,
     { menu_item_id: req.body.menu_item_id, qty, key });
   res.json(await emitOrderUpdate(orderId));
 });
 
 // Full current state (also used for resync after WS reconnect).
-router.get('/:id', async (req, res) => {
-  const state = await loadOrderState(Number(req.params.id));
+router.get('/:id', requireAuth(['owner', 'manager', 'waiter', 'cashier', 'chef', 'customer']), async (req, res) => {
+  const orderId = Number(req.params.id);
+  const order = await query('SELECT hotel_id, customer_id FROM orders WHERE id = $1', [orderId]);
+  if (!order.rows[0]) return res.status(404).json({ error: 'not found' });
+  if (req.auth.role === 'customer') {
+    if (order.rows[0].customer_id === null) {
+      await query(
+        'UPDATE orders SET customer_id = $1 WHERE id = $2 AND customer_id IS NULL',
+        [req.auth.customerId, orderId]
+      );
+      const claimed = await query(
+        'SELECT customer_id FROM orders WHERE id = $1',
+        [orderId]
+      );
+      if (claimed.rows[0].customer_id !== req.auth.customerId) {
+        return res.status(403).json({ error: 'order already claimed by another customer' });
+      }
+    } else if (order.rows[0].customer_id !== req.auth.customerId) {
+      return res.status(403).json({ error: 'wrong customer' });
+    }
+  } else if (order.rows[0].hotel_id !== req.auth.hotelId) {
+    return res.status(403).json({ error: 'wrong hotel' });
+  }
+  const state = await loadOrderState(orderId);
   if (!state) return res.status(404).json({ error: 'not found' });
   res.json(state);
 });
@@ -142,11 +191,19 @@ router.post('/:id/items/:itemId/status',
   if (['PAID', 'VOID'].includes(order.rows[0].status)) {
     return res.status(409).json({ error: `order is ${order.rows[0].status}` });
   }
+  const current = await query(
+    'SELECT status FROM order_items WHERE id = $1 AND order_id = $2',
+    [itemId, orderId]
+  );
+  if (!current.rows[0]) return res.status(404).json({ error: 'item not in order' });
+  const allowed = (current.rows[0].status === 'ORDERED' && status === 'SERVED') ||
+    (current.rows[0].status === 'SERVED' && status === 'COMPLETED');
+  if (!allowed) return res.status(409).json({ error: `cannot change item from ${current.rows[0].status} to ${status}` });
 
   const r = await query(
     `UPDATE order_items SET status = $1, state_at = now()
-     WHERE id = $2 AND order_id = $3 RETURNING id`,
-    [status, itemId, orderId]
+     WHERE id = $2 AND order_id = $3 AND status = $4 RETURNING id`,
+    [status, itemId, orderId, current.rows[0].status]
   );
   if (!r.rows[0]) return res.status(404).json({ error: 'item not in order' });
 

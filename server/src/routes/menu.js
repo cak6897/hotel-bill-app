@@ -21,6 +21,12 @@ router.put('/', requireAuth(['owner', 'manager']), async (req, res) => {
   if (!CATEGORIES.includes(category)) {
     return res.status(400).json({ error: `category must be one of: ${CATEGORIES.join(', ')}` });
   }
+  if (typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'name is required' });
+  }
+  if (!Number.isInteger(price_paise) || price_paise < 0 || !Number.isInteger(gst_rate_bp) || gst_rate_bp < 0) {
+    return res.status(400).json({ error: 'invalid price or GST rate' });
+  }
   const r = await query(
     `INSERT INTO menu_items (hotel_id, name, price_paise, gst_rate_bp, hsn_sac, category)
      VALUES ($1,$2,$3,$4,$5,$6)
