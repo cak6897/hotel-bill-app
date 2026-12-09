@@ -14,8 +14,13 @@ router.get('/:hotelId', async (req, res) => {
 });
 
 // Upsert menu item with price + GST. Only owner/manager.
+const CATEGORIES = ['Beverages', 'Breakfast', 'Lunch', 'Dinner'];
+
 router.put('/', requireAuth(['owner', 'manager']), async (req, res) => {
   const { name, price_paise, gst_rate_bp, hsn_sac, category } = req.body;
+  if (!CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: `category must be one of: ${CATEGORIES.join(', ')}` });
+  }
   const r = await query(
     `INSERT INTO menu_items (hotel_id, name, price_paise, gst_rate_bp, hsn_sac, category)
      VALUES ($1,$2,$3,$4,$5,$6)
@@ -23,7 +28,7 @@ router.put('/', requireAuth(['owner', 'manager']), async (req, res) => {
        price_paise = $3, gst_rate_bp = $4, hsn_sac = $5, category = $6,
        available = true, updated_at = now()
      RETURNING *`,
-    [req.auth.hotelId, name, price_paise, gst_rate_bp, hsn_sac || null, category || 'food']
+    [req.auth.hotelId, name, price_paise, gst_rate_bp, hsn_sac || null, category]
   );
   await audit('staff', req.auth.staffId, 'upsert_menu_item', 'menu_item', r.rows[0].id,
     { name, price_paise, gst_rate_bp });

@@ -81,12 +81,16 @@ router.post('/dev/seed', async (_req, res) => {
   const c = await query('INSERT INTO staff (hotel_id, name, pin_hash, role) VALUES ($1,$2,$3,$4) RETURNING id',
     [hotelId, 'Chef Suresh', pinHash, 'chef']);
   const items = [
-    ['Masala Dosa', 12000, 500, '1905'], ['Paneer Butter Masala', 28000, 500, '2106'],
-    ['Butter Naan', 4500, 500, '1905'], ['Masala Chai', 3000, 500, '2101']
+    ['Masala Chai', 3000, 500, '2101', 'Beverages'],
+    ['Masala Dosa', 12000, 500, '1905', 'Breakfast'],
+    ['Idli Sambar', 6000, 500, '1905', 'Breakfast'],
+    ['Paneer Butter Masala', 28000, 500, '2106', 'Lunch'],
+    ['Butter Naan', 4500, 500, '1905', 'Lunch'],
+    ['Veg Thali', 22000, 500, '2106', 'Dinner']
   ];
-  for (const [name, price, gst, hsn] of items) {
-    await query('INSERT INTO menu_items (hotel_id, name, price_paise, gst_rate_bp, hsn_sac) VALUES ($1,$2,$3,$4,$5)',
-      [hotelId, name, price, gst, hsn]);
+  for (const [name, price, gst, hsn, category] of items) {
+    await query('INSERT INTO menu_items (hotel_id, name, price_paise, gst_rate_bp, hsn_sac, category) VALUES ($1,$2,$3,$4,$5,$6)',
+      [hotelId, name, price, gst, hsn, category]);
   }
   await audit('system', null, 'seed', 'hotel', hotelId);
   res.json({ hotelId, hotelCode: apiKey, staffId: s.rows[0].id, chefId: c.rows[0].id, demoPin: '1234' });

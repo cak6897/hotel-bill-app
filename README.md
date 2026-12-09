@@ -50,3 +50,10 @@ Open `android/` in Android Studio, set `API_BASE_URL` in
   path; a captured Razorpay webhook marks the order PAID automatically
   (and completes kitchen items) through the same `markOrderPaid` writer.
 - Migrations in `schema.sql` are idempotent — run `node src/migrate.js` again.
+
+## v2.1 — menu categories
+
+Menu items are bifurcated into four fixed categories: **Beverages,
+Breakfast, Lunch, Dinner** (DB CHECK constraint + API validation). The staff
+app groups the menu under these headings; `GET /menu` already orders by
+category. Existing rows with other categories are migrated to `Lunch`.

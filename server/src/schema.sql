@@ -104,3 +104,9 @@ ALTER TABLE order_items ADD COLUMN IF NOT EXISTS state_at TIMESTAMPTZ NOT NULL D
 ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_role_check;
 ALTER TABLE staff ADD CONSTRAINT staff_role_check
   CHECK (role IN ('owner','manager','waiter','cashier','chef'));
+
+-- v2.1: bifurcated menu categories (idempotent)
+UPDATE menu_items SET category = 'Lunch' WHERE category NOT IN ('Beverages','Breakfast','Lunch','Dinner');
+ALTER TABLE menu_items DROP CONSTRAINT IF EXISTS menu_items_category_check;
+ALTER TABLE menu_items ADD CONSTRAINT menu_items_category_check
+  CHECK (category IN ('Beverages','Breakfast','Lunch','Dinner'));

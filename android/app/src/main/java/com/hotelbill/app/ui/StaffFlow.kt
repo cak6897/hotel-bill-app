@@ -3,6 +3,7 @@ package com.hotelbill.app.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -78,8 +79,26 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
             }
             HorizontalDivider()
             Text("Add items", style = MaterialTheme.typography.titleMedium)
+            val menuRows = remember(menu) {
+                listOf("Beverages", "Breakfast", "Lunch", "Dinner").flatMap { cat ->
+                    val inCat = menu.filter { it.available && it.category == cat }
+                    if (inCat.isEmpty()) emptyList<Pair<String, MenuItem?>>()
+                    else listOf(cat to null) + inCat.map { "" to it }
+                }
+            }
             LazyColumn(modifier = Modifier.weight(1f)) {
-                items(menu.filter { it.available }) { item ->
+                itemsIndexed(menuRows) { _, row ->
+                    val header = row.first
+                    val item = row.second
+                    if (item == null) {
+                        Text(
+                            header,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                        )
+                        return@itemsIndexed
+                    }
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
