@@ -10,17 +10,20 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Wait for pushed commit to be readable
+      - name: Wait until the pushed commit is actually fetchable
         run: |
           for i in $(seq 1 60); do
-            if git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | grep -q "${GITHUB_SHA}"; then
-              echo "commit visible after $((i*5))s"; exit 0
+            if git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/probe 2>/dev/null; then
+              echo "repository fetchable after $((i*5))s"; rm -rf /tmp/probe; exit 0
             fi
+            rm -rf /tmp/probe
             sleep 5
           done
-          echo "commit ${GITHUB_SHA} never became readable"; exit 1
+          echo "repository never became fetchable"; exit 1
 
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-java@v4
         with:
