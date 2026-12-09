@@ -1,6 +1,6 @@
-# goodFood — live-billing app for hotels (India)
+# gr8Appetite — live-billing app for hotels (India)
 
-© RightVentures India Pvt Ltd, 2027. All rights reserved.
+© gr8Holdings India Private Limited, 2027. All rights reserved.
 
 Three-profile Android app (staff, customer, kitchen chef) + centralised server.
 Staff feed menu prices and GST rates and raise bills; customers watch their bill
@@ -73,6 +73,14 @@ category. Existing rows with other categories are migrated to `Lunch`.
   this month / this year totals plus daily (7-day), monthly (6-month) and
   annual breakdowns over PAID payments across every channel. Staff app has
   a Reports toggle for owner/manager.
+
+## v2.4 — gr8Appetite rename
+
+App renamed from goodFood to **gr8Appetite** (`applicationId
+com.gr8holdings.gr8appetite`). The welcome/splash wordmark is now
+"gr8" (cream) + "Appetite" (amber) over the same steaming-bowl brand
+mark, and the copyright reads **© gr8Holdings India Private Limited,
+2027**.
 
 ## v2.3 — goodFood rebrand
 

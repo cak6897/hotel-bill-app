@@ -98,7 +98,7 @@ fun RoleSelect(vm: MainViewModel) {
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {
-        Text("goodFood", style = MaterialTheme.typography.headlineMedium)
+        Text("gr8Appetite", style = MaterialTheme.typography.headlineMedium)
         Text("Customer? Scan the QR on your table to open your live bill.")
         Button(onClick = { vm.role.value = "customer" }, modifier = Modifier.fillMaxWidth()) {
             Text("I am a customer")

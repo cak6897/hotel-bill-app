@@ -27,11 +27,11 @@ val GfAmber = Color(0xFFFFC107)
 val GfCream = Color(0xFFFFF8E1)
 
 /**
- * goodFood brand mark: a steaming bowl on a gradient disc, drawn
+ * gr8Appetite brand mark: a steaming bowl on a gradient disc, drawn
  * vector-style so it stays crisp at every size (welcome screen + icon).
  */
 @Composable
-fun GoodFoodLogo(size: Dp) {
+fun Gr8AppetiteLogo(size: Dp) {
     Canvas(Modifier.size(size)) {
         val r = this.size.minDimension / 2f
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -89,11 +89,11 @@ fun WelcomeScreen(onDone: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        GoodFoodLogo(140.dp)
+        Gr8AppetiteLogo(140.dp)
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("good", color = GfCream, fontSize = 40.sp, fontWeight = FontWeight.Light)
-            Text("Food", color = GfAmber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text("gr8", color = GfCream, fontSize = 40.sp, fontWeight = FontWeight.Light)
+            Text("Appetite", color = GfAmber, fontSize = 40.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -103,7 +103,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
         )
         Spacer(Modifier.height(80.dp))
         Text(
-            "© RightVentures India Pvt Ltd, 2027",
+            "© gr8Holdings India Private Limited, 2027",
             color = GfCream.copy(alpha = 0.55f),
             fontSize = 12.sp
         )
