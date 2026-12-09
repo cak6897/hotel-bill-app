@@ -1,5 +1,7 @@
 package com.hotelbill.app.data
 
+import com.hotelbill.app.BuildConfig
+
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
