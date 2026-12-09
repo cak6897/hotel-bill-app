@@ -78,7 +78,10 @@ interface HotelBillApi {
     suspend fun revenueReport(@Header("Authorization") auth: String): RevenueReport
 
     @GET("orders/{id}")
-    suspend fun orderState(@Path("id") orderId: Int): OrderState
+    suspend fun orderState(
+        @Header("Authorization") auth: String,
+        @Path("id") orderId: Int
+    ): OrderState
 
     @POST("payments/{orderId}/create")
     suspend fun createPayment(

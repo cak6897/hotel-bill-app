@@ -38,7 +38,7 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
                     }
                 }
                 delay(3000)   // reconnect backoff; state resyncs from next event
-                runCatching { ApiClient.api.orderState(order!!.order_id) }
+                runCatching { ApiClient.api.orderState("Bearer ${session.token}", order!!.order_id) }
                     .onSuccess { order = it; connected = true }
             }
         }
@@ -87,7 +87,7 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
                     val id = orderIdText.filter { it.isDigit() }.toIntOrNull()
                     if (id != null) {
                         scope.launch {
-                            runCatching { ApiClient.api.orderState(id) }
+                            runCatching { ApiClient.api.orderState("Bearer ${session.token}", id) }
                                 .onSuccess { order = it; session.orderId = id; error = null }
                                 .onFailure { error = "Order not found" }
                         }

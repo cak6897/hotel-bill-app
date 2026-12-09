@@ -35,7 +35,7 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
     }
 
     suspend fun refresh(id: Int) {
-        runCatching { ApiClient.api.orderState(id) }
+        runCatching { ApiClient.api.orderState("Bearer ${session.token}", id) }
             .onSuccess { order = it }
             .onFailure { error = it.message }
     }
