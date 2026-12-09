@@ -13,10 +13,9 @@ jobs:
       - name: Wait until the pushed commit is actually fetchable
         run: |
           for i in $(seq 1 60); do
-            if git clone --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/probe 2>/dev/null; then
-              echo "repository fetchable after $((i*5))s"; rm -rf /tmp/probe; exit 0
+            if git ls-remote --quiet "https://github.com/${GITHUB_REPOSITORY}.git" HEAD >/dev/null 2>&1; then
+              echo "repository fetchable after $((i*5))s"; exit 0
             fi
-            rm -rf /tmp/probe
             sleep 5
           done
           echo "repository never became fetchable"; exit 1
