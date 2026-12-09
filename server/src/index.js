@@ -16,6 +16,13 @@ const app = express();
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'change-me-64-random-bytes') {
   throw new Error('JWT_SECRET must be configured');
 }
+if (process.env.JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters');
+}
+const jwtTtl = Number(process.env.JWT_TTL_SECONDS || 900);
+if (!Number.isInteger(jwtTtl) || jwtTtl < 60 || jwtTtl > 86400) {
+  throw new Error('JWT_TTL_SECONDS must be an integer from 60 to 86400');
+}
 if (process.env.NODE_ENV === 'production') {
   if (!process.env.RAZORPAY_WEBHOOK_SECRET) throw new Error('RAZORPAY_WEBHOOK_SECRET must be configured');
   if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {

@@ -40,8 +40,17 @@ CREATE TABLE IF NOT EXISTS otp_codes (
   phone         TEXT PRIMARY KEY,
   code_hash     TEXT NOT NULL,
   expires_at    TIMESTAMPTZ NOT NULL,
-  attempts      INT NOT NULL DEFAULT 0
+  attempts      INT NOT NULL DEFAULT 0,
+  requested_at  TIMESTAMPTZ
 );
+
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  scope         TEXT NOT NULL,
+  attempted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (scope, attempted_at)
+);
+
+ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS requested_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS orders (
   id            SERIAL PRIMARY KEY,

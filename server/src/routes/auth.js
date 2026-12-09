@@ -4,7 +4,22 @@ import { query, audit, withTransaction } from '../db.js';
 import { signToken, signCustomerToken, requireAuth } from '../auth.js';
 
 const router = Router();
-const staffLoginHits = new Map();
+
+async function recordAuthAttempt(client, scope, windowText = '15 minutes') {
+  await client.query(
+    'INSERT INTO auth_attempts (scope, attempted_at) VALUES ($1, now())',
+    [scope]
+  );
+  await client.query(
+    "DELETE FROM auth_attempts WHERE attempted_at < now() - interval '24 hours'"
+  );
+  const count = await client.query(
+    `SELECT COUNT(*)::int AS count FROM auth_attempts
+     WHERE scope = $1 AND attempted_at >= now() - interval '${windowText}'`,
+    [scope]
+  );
+  return count.rows[0].count;
+}
 
 function hashPin(pin) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -38,11 +53,27 @@ router.post('/customer/otp/request', async (req, res) => {
 
   const code = String(crypto.randomInt(100000, 999999));
   const hash = crypto.createHash('sha256').update(code + (process.env.JWT_SECRET || '')).digest('hex');
-  await query(
-    `INSERT INTO otp_codes (phone, code_hash, expires_at, attempts) VALUES ($1,$2, now() + interval '5 minutes', 0)
-     ON CONFLICT (phone) DO UPDATE SET code_hash = $2, expires_at = now() + interval '5 minutes', attempts = 0`,
-    [normalized, hash]
-  );
+  const limited = await withTransaction(async (client) => {
+    const existing = await client.query(
+      'SELECT requested_at FROM otp_codes WHERE phone = $1 FOR UPDATE',
+      [normalized]
+    );
+    if (existing.rows[0]?.requested_at &&
+        new Date(existing.rows[0].requested_at).getTime() > Date.now() - 60000) {
+      return true;
+    }
+    const attempts = await recordAuthAttempt(client, `otp:${normalized}`, '24 hours');
+    if (attempts > 5) return true;
+    await client.query(
+      `INSERT INTO otp_codes (phone, code_hash, expires_at, attempts, requested_at)
+       VALUES ($1,$2, now() + interval '5 minutes', 0, now())
+       ON CONFLICT (phone) DO UPDATE SET code_hash = $2,
+         expires_at = now() + interval '5 minutes', attempts = 0, requested_at = now()`,
+      [normalized, hash]
+    );
+    return false;
+  });
+  if (limited) return res.status(429).json({ error: 'too many OTP requests' });
   await sendSms(normalized, `${code} is your verification code. Never share it.`);
   return res.json({ otp_required: true });
 });
@@ -61,7 +92,11 @@ router.post('/customer/otp/verify', async (req, res) => {
     }
     const hash = crypto.createHash('sha256')
       .update(code + (process.env.JWT_SECRET || '')).digest('hex');
-    if (otp.code_hash !== hash || new Date(otp.expires_at) < new Date()) {
+    const expected = Buffer.from(otp.code_hash, 'hex');
+    const actual = Buffer.from(hash, 'hex');
+    const codeValid = expected.length === actual.length &&
+      crypto.timingSafeEqual(expected, actual);
+    if (!codeValid || new Date(otp.expires_at) < new Date()) {
       await client.query(
         'UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1',
         [phone]
@@ -93,11 +128,10 @@ router.post('/customer/refresh', requireAuth(['customer']), async (req, res) => 
 router.post('/staff/login', async (req, res) => {
   const { hotelCode, staffId, pin } = req.body;
   const key = `${req.ip}:${String(staffId || '')}`;
-  const now = Date.now();
-  const attempts = (staffLoginHits.get(key) || []).filter(t => now - t < 15 * 60 * 1000);
-  attempts.push(now);
-  staffLoginHits.set(key, attempts);
-  if (attempts.length > 5) return res.status(429).json({ error: 'too many login attempts' });
+  const attempts = await withTransaction(async (client) =>
+    recordAuthAttempt(client, `staff:${key}`, '15 minutes')
+  );
+  if (attempts > 5) return res.status(429).json({ error: 'too many login attempts' });
 
   const hotel = await query('SELECT id FROM hotels WHERE api_key = $1', [String(hotelCode || '')]);
   if (!hotel.rows[0]) return res.status(401).json({ error: 'invalid hotel code' });
@@ -113,7 +147,7 @@ router.post('/staff/login', async (req, res) => {
     await query('UPDATE staff SET pin_hash = $1 WHERE id = $2',
       [hashPin(pin), staff.rows[0].id]);
   }
-  staffLoginHits.delete(key);
+  await query('DELETE FROM auth_attempts WHERE scope = $1', [`staff:${key}`]);
   await audit('staff', staff.rows[0].id, 'login', 'hotel', hotel.rows[0].id);
   const token = signToken({ role: staff.rows[0].role, staffId: staff.rows[0].id, hotelId: staff.rows[0].hotel_id });
   return res.json({ token, role: staff.rows[0].role, hotelId: staff.rows[0].hotel_id });

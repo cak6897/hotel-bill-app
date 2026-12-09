@@ -8,6 +8,10 @@ export function signToken(payload) {
   return jwt.sign(payload, SECRET(), { expiresIn: TTL() });
 }
 
+export function signCustomerToken(customerId) {
+  return signToken({ role: 'customer', customerId });
+}
+
 export function requireAuth(roles = null) {
   return async (req, res, next) => {
     const header = req.headers.authorization || '';
@@ -18,7 +22,16 @@ export function requireAuth(roles = null) {
       if (roles && !roles.includes(claims.role)) {
         return res.status(403).json({ error: 'forbidden' });
       }
-      if (claims.role !== 'customer') {
+      if (claims.role === 'customer') {
+        if (!claims.customerId) return res.status(401).json({ error: 'invalid customer token' });
+        const customer = await query(
+          'SELECT id, verified_at FROM customers WHERE id = $1',
+          [claims.customerId]
+        );
+        if (!customer.rows[0]?.verified_at) {
+          return res.status(401).json({ error: 'customer access revoked' });
+        }
+      } else {
         if (!claims.staffId || !claims.hotelId) {
           return res.status(401).json({ error: 'invalid staff token' });
         }

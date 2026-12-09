@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.hotelbill.app.data.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 // Customer profile: phone OTP, then joins an order via the table's
 // QR/order code and watches the bill stream in over WebSocket in real time.
@@ -32,7 +33,12 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
         if (session.token.isNotEmpty() && order == null) {
             runCatching { ApiClient.api.refreshToken("Bearer ${session.token}") }
                 .onSuccess { session.token = it.token }
-                .onFailure { session.clear(); onDone() }
+                .onFailure { failure ->
+                    if (failure is HttpException && failure.code() in listOf(401, 403)) {
+                        session.clear()
+                        onDone()
+                    }
+                }
         }
     }
 
