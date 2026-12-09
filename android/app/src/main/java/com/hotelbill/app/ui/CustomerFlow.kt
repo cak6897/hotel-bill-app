@@ -133,6 +133,9 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Pay online (Razorpay)") }
+
+                Text("Or pay cash directly at the counter — staff will confirm your payment.",
+                     style = MaterialTheme.typography.bodySmall)
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

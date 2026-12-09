@@ -57,3 +57,16 @@ Menu items are bifurcated into four fixed categories: **Beverages,
 Breakfast, Lunch, Dinner** (DB CHECK constraint + API validation). The staff
 app groups the menu under these headings; `GET /menu` already orders by
 category. Existing rows with other categories are migrated to `Lunch`.
+
+## v2.2 — payments & reports
+
+- **Cash payment**: staff (owner/manager/cashier) can confirm a bill as paid
+  by **cash at the counter** (`POST /orders/:id/pay-direct` with
+  `provider: "cash"`) alongside the hotel's own UPI QR (`provider: "upi"`).
+  Customer app shows the cash-at-counter option too. Razorpay remains the
+  alternate gateway; all three channels flow through the same payment trail
+  and revenue reports.
+- **Revenue reports** for owner/manager (`GET /reports/revenue`): today /
+  this month / this year totals plus daily (7-day), monthly (6-month) and
+  annual breakdowns over PAID payments across every channel. Staff app has
+  a Reports toggle for owner/manager.

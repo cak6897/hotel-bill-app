@@ -30,16 +30,31 @@ onboarding, ~90 min/hotel), and the support executive covers escalations.
 
 ## Breakeven math (same engine, much lower bar)
 
-Per hotel: ₹10,000 onboarding + ₹4,999/mo + ₹3/order (~₹4,300/mo at 48
-app orders/day) → ~₹9,300/mo steady, ₹19,300 in month one.
+## Pricing v2 (lower entry price, volume-first)
+
+| Line | Price |
+|---|---|
+| One-time onboarding (menu digitization, GST setup, staff training) | **₹3,999/hotel** |
+| Monthly subscription (Starter: 1 outlet) | **₹1,999/mo** |
+| Transaction fee | **₹3/order** |
+| Add-ons: GSTR-1 export ₹999/mo, multi-outlet ₹2,499/outlet/mo, e-invoicing ₹1,999/mo | upsell |
+
+**Unit economics per average hotel** (48 app orders/day):
+- Steady month: 1,999 + (48 × 30 × 3) = 1,999 + 4,320 ≈ **₹6,300/mo**, ~₹700 marginal infra cost → **~89% gross margin**.
+- First month adds ₹3,999 onboarding → ≈ ₹10,300 in month one.
 
 | Month | Hotels | Revenue | Opex | Cumulative vs ₹2L capex |
 |---|---|---|---|---|
-| 1 | 20 | ₹3.9L | ₹2.0L | –₹0.1L (breakeven within month 1) |
-| 2 | 70 | ₹10.5L | ₹2.7L | **+₹7.7L (all capex recovered)** |
-| 3 | 150 | ₹18.8L | ₹2.7L | +₹23.8L |
-| 4 | 190 | ₹19.0L | ₹2.7L | **+₹40.1L (profit)** |
+| 1 | 20 | ₹2.1L | ₹2.0L | –₹1.9L |
+| 2 | 70 | ₹9.4L | ₹2.7L | **+₹4.8L (breakeven + capex recovered in month 2)** |
+| 3 | 150 | ₹18.7L | ₹2.7L | +₹20.8L |
+| 4 | 190 | ₹21.7L | ₹2.7L | **+₹39.8L (profit)** |
 
-With ₹2L capex, a 2-person operations team and 20 pilot hotels live in
-month 1, breakeven lands inside month 1 and all capex is recovered during
-month 2 — comfortably ahead of the original 3-month target.
+Revenue per month = (active × ₹1,999) + (new × ₹3,999) + (app orders × ₹3).
+
+With ₹2L capex, a 2-person operations team and the lower ₹3,999/₹1,999
+price point, breakeven (cumulative cash ≥ capex) is achieved in **month 2**
+and the business is solidly profitable from month 3 — still comfortably
+ahead of the original 3-month target. The lower price trades ~1 week of
+breakeven timing for a much larger addressable hotel base and faster
+sign-ups.

@@ -26,15 +26,22 @@ router.get('/:orderId/upi', requireAuth(['owner', 'manager', 'waiter', 'cashier'
   res.json({ upi_available: true, upi_id: upiId, upi_intent: intent, total_paise: state.total_paise });
 });
 
-// Staff confirms money arrived in the hotel's own account (direct UPI/cash).
+// Staff confirms money arrived directly at the hotel. Two options:
+//   provider "upi"  -> guest paid on the hotel's own UPI QR (default)
+//   provider "cash" -> guest handed cash at the counter
 router.post('/:orderId/pay-direct', requireAuth(['owner', 'manager', 'cashier']), async (req, res) => {
   const orderId = Number(req.params.orderId);
   const state = await loadOrderState(orderId);
   if (!state) return res.status(404).json({ error: 'order not found' });
   if (state.status !== 'BILLED') return res.status(409).json({ error: 'bill not raised' });
 
-  const utr = String(req.body.utr || '').trim() || null;   // optional UPI reference
-  res.json(await markOrderPaid(orderId, 'upi_direct', utr, 'upi', 'staff', req.auth.staffId));
+  const provider = String(req.body.provider || 'upi').toLowerCase();
+  if (!['upi', 'cash'].includes(provider)) {
+    return res.status(400).json({ error: 'provider must be "upi" or "cash"' });
+  }
+  const ref = String(req.body.utr || '').trim() || null;   // optional UPI reference
+  res.json(await markOrderPaid(
+    orderId, provider === 'upi' ? 'upi_direct' : 'cash', ref, provider, 'staff', req.auth.staffId));
 });
 
 // ALTERNATE PATH: Razorpay (vendor gateway). Create a Razorpay order; amount

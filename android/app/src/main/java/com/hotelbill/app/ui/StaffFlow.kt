@@ -1,6 +1,8 @@
 package com.hotelbill.app.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -23,6 +25,7 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
     var orderId by remember { mutableStateOf<Int?>(null) }
     var order by remember { mutableStateOf<OrderState?>(null) }
     var table by remember { mutableStateOf("") }
+    var showReports by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -40,7 +43,16 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Staff — hotel #${session.hotelId}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (session.role == "owner" || session.role == "manager") {
+                TextButton(onClick = { showReports = !showReports }) { Text(if (showReports) "Orders" else "Reports") }
+            }
             TextButton(onClick = { session.clear(); onDone() }) { Text("Logout") }
+        }
+
+        if (showReports) {
+            ReportsPanel(auth = auth)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            return@Column
         }
 
         if (orderId == null) {
@@ -69,12 +81,21 @@ fun StaffFlow(session: SessionStore, onDone: () -> Unit) {
                     Button(
                         onClick = {
                             scope.launch {
-                                runCatching { ApiClient.api.payDirect(auth, orderId!!) }
+                                runCatching { ApiClient.api.payDirect(auth, orderId!!, mapOf("provider" to "upi")) }
                                     .onSuccess { order = it }.onFailure { error = it.message }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Mark UPI payment received (hotel QR)") }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                runCatching { ApiClient.api.payDirect(auth, orderId!!, mapOf("provider" to "cash")) }
+                                    .onSuccess { order = it }.onFailure { error = it.message }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Mark cash received (paid at counter)") }
                 }
             }
             HorizontalDivider()
@@ -179,5 +200,55 @@ fun BillSummary(
             Text("Invoice: ${state.invoice_number}", style = MaterialTheme.typography.bodySmall)
         }
         state.payment?.let { Text("Payment: ${it.status ?: "-"} ${it.method ?: it.provider ?: ""}", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+fun ReportsPanel(auth: String) {
+    var report by remember { mutableStateOf<RevenueReport?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        runCatching { ApiClient.api.revenueReport(auth) }
+            .onSuccess { report = it }
+            .onFailure { err = "Report load failed: ${it.message}" }
+    }
+
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Revenue reports", style = MaterialTheme.typography.titleLarge)
+        report?.let { r ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ReportLine("Today", r.totals.today_paise)
+                    ReportLine("This month", r.totals.month_paise)
+                    ReportLine("This year", r.totals.year_paise)
+                    Text("Paid orders: ${r.totals.paid_orders}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            ReportSection("Daily (last 7 days)", r.daily)
+            ReportSection("Monthly (last 6 months)", r.monthly)
+            ReportSection("Annual", r.annual)
+        }
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+fun ReportLine(label: String, paise: Long) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f))
+        Text(paiseToString(paise), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun ReportSection(title: String, rows: List<ReportRow>) {
+    if (rows.isEmpty()) return
+    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    rows.forEach { row ->
+        Row(Modifier.fillMaxWidth()) {
+            Text(row.bucket, Modifier.weight(1f))
+            Text("${paiseToString(row.total_paise)} · ${row.orders} orders", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

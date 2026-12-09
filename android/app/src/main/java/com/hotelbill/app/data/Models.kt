@@ -110,3 +110,28 @@ fun paiseToString(paise: Long): String {
     val ps = abs % 100
     return (if (negative) "-" else "") + "₹" + rupees + "." + ps.toString().padStart(2, '0')
 }
+
+// ---- Revenue reports (manager/owner profile) ----
+
+@Serializable
+data class RevenueReport(
+    val totals: ReportTotals = ReportTotals(),
+    val daily: List<ReportRow> = emptyList(),
+    val monthly: List<ReportRow> = emptyList(),
+    val annual: List<ReportRow> = emptyList()
+)
+
+@Serializable
+data class ReportTotals(
+    val today_paise: Long = 0,
+    val month_paise: Long = 0,
+    val year_paise: Long = 0,
+    val paid_orders: Int = 0
+)
+
+@Serializable
+data class ReportRow(
+    val bucket: String,
+    val total_paise: Long = 0,
+    val orders: Int = 0
+)

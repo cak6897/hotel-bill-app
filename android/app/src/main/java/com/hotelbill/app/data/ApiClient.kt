@@ -74,6 +74,9 @@ interface HotelBillApi {
     @GET("kitchen")
     suspend fun kitchen(@Header("Authorization") auth: String): List<KitchenItem>
 
+    @GET("reports/revenue")
+    suspend fun revenueReport(@Header("Authorization") auth: String): RevenueReport
+
     @GET("orders/{id}")
     suspend fun orderState(@Path("id") orderId: Int): OrderState
 
