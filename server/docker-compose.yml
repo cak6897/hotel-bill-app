@@ -2,9 +2,9 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: hotel
-      POSTGRES_PASSWORD: hotel
-      POSTGRES_DB: hotelbill
+      POSTGRES_USER: ${POSTGRES_USER:-hotel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hotel}
+      POSTGRES_DB: ${POSTGRES_DB:-hotelbill}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -15,7 +15,7 @@ services:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgres://hotel:hotel@db:5432/hotelbill
+      DATABASE_URL: ${DATABASE_URL:-postgres://hotel:hotel@db:5432/hotelbill}
     ports:
       - "8080:8080"
     depends_on:

@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hotelbill.app.data.ApiClient
@@ -107,7 +109,14 @@ fun RoleSelect(vm: MainViewModel) {
         Text("Staff sign-in", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(hotelCode, { hotelCode = it }, label = { Text("Hotel code") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(staffId, { staffId = it }, label = { Text("Staff ID") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(pin, { pin = it }, label = { Text("PIN") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            pin,
+            { pin = it.filter(Char::isDigit).take(6) },
+            label = { Text("PIN") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.fillMaxWidth()
+        )
         Button(
             onClick = { vm.staffLogin(hotelCode, staffId, pin) },
             enabled = !busy && hotelCode.isNotBlank() && pin.isNotBlank() && staffId.isNotBlank(),

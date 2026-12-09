@@ -98,9 +98,13 @@ async function markOrderPaid(orderId, provider, providerRef, method, actorType, 
 // Staff creates an order for a table/room.
 router.post('/', requireAuth(['owner', 'manager', 'waiter', 'cashier']), async (req, res) => {
   const { table_ref, customer_id } = req.body;
+  const tableRef = String(table_ref || 'T-1').trim();
+  if (!tableRef || tableRef.length > 80) {
+    return res.status(400).json({ error: 'invalid table/room reference' });
+  }
   const r = await query(
     `INSERT INTO orders (hotel_id, table_ref, customer_id, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-    [req.auth.hotelId, String(table_ref || 'T-1'), customer_id || null, req.auth.staffId]
+    [req.auth.hotelId, tableRef, customer_id || null, req.auth.staffId]
   );
   await audit('staff', req.auth.staffId, 'create_order', 'order', r.rows[0].id, { table_ref });
   await emitOrderUpdate(r.rows[0].id);
@@ -154,17 +158,11 @@ router.get('/:id', requireAuth(['owner', 'manager', 'waiter', 'cashier', 'chef',
   if (!order.rows[0]) return res.status(404).json({ error: 'not found' });
   if (req.auth.role === 'customer') {
     if (order.rows[0].customer_id === null) {
-      await query(
-        'UPDATE orders SET customer_id = $1 WHERE id = $2 AND customer_id IS NULL',
+      const claimed = await withTransaction(async (client) => client.query(
+        'UPDATE orders SET customer_id = $1 WHERE id = $2 AND customer_id IS NULL RETURNING customer_id',
         [req.auth.customerId, orderId]
-      );
-      const claimed = await query(
-        'SELECT customer_id FROM orders WHERE id = $1',
-        [orderId]
-      );
-      if (claimed.rows[0].customer_id !== req.auth.customerId) {
-        return res.status(403).json({ error: 'order already claimed by another customer' });
-      }
+      ));
+      if (!claimed.rows[0]) return res.status(409).json({ error: 'order already claimed' });
     } else if (order.rows[0].customer_id !== req.auth.customerId) {
       return res.status(403).json({ error: 'wrong customer' });
     }

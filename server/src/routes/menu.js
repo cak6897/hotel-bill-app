@@ -24,7 +24,11 @@ router.put('/', requireAuth(['owner', 'manager']), async (req, res) => {
   if (typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'name is required' });
   }
-  if (!Number.isInteger(price_paise) || price_paise < 0 || !Number.isInteger(gst_rate_bp) || gst_rate_bp < 0) {
+  if (name.trim().length > 120) {
+    return res.status(400).json({ error: 'name is too long' });
+  }
+  if (!Number.isInteger(price_paise) || price_paise < 0 || price_paise > 99999999 ||
+      !Number.isInteger(gst_rate_bp) || gst_rate_bp < 0 || gst_rate_bp > 10000) {
     return res.status(400).json({ error: 'invalid price or GST rate' });
   }
   const r = await query(

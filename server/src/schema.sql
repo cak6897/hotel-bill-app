@@ -118,3 +118,16 @@ ALTER TABLE order_items ADD CONSTRAINT order_items_status_check
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_provider_ref_key;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_razorpay_provider_ref
   ON payments(provider_ref) WHERE provider = 'razorpay' AND provider_ref IS NOT NULL;
+
+ALTER TABLE menu_items DROP CONSTRAINT IF EXISTS menu_items_price_check;
+ALTER TABLE menu_items ADD CONSTRAINT menu_items_price_check
+  CHECK (price_paise BETWEEN 0 AND 99999999);
+ALTER TABLE menu_items DROP CONSTRAINT IF EXISTS menu_items_gst_check;
+ALTER TABLE menu_items ADD CONSTRAINT menu_items_gst_check
+  CHECK (gst_rate_bp BETWEEN 0 AND 10000);
+ALTER TABLE menu_items DROP CONSTRAINT IF EXISTS menu_items_name_length_check;
+ALTER TABLE menu_items ADD CONSTRAINT menu_items_name_length_check
+  CHECK (length(name) BETWEEN 1 AND 120);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_table_ref_length_check;
+ALTER TABLE orders ADD CONSTRAINT orders_table_ref_length_check
+  CHECK (length(table_ref) BETWEEN 1 AND 80);

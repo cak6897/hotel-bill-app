@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import 'express-async-errors';
 import express from 'express';
 import http from 'node:http';
 import { authRouter } from './routes/auth.js';
@@ -8,11 +9,19 @@ import { paymentsRouter } from './routes/payments.js';
 import { kitchenRouter } from './routes/kitchen.js';
 import { reportsRouter } from './routes/reports.js';
 import { attachWs } from './ws.js';
+import { pool } from './db.js';
 
 const app = express();
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'change-me-64-random-bytes') {
   throw new Error('JWT_SECRET must be configured');
+}
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.RAZORPAY_WEBHOOK_SECRET) throw new Error('RAZORPAY_WEBHOOK_SECRET must be configured');
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    throw new Error('Razorpay credentials must be configured');
+  }
+  if (!process.env.SMS_PROVIDER_URL) throw new Error('SMS_PROVIDER_URL must be configured');
 }
 
 app.disable('x-powered-by');
@@ -24,9 +33,24 @@ app.use((req, res, next) => {
   next();
 });
 app.use('/payments', express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 
-app.get('/health', (_req, res) => res.json({ ok: true, ts: Date.now() }));
+app.get('/health', async (_req, res) => {
+  await pool.query('SELECT 1');
+  res.json({ ok: true, ts: Date.now() });
+});
+
+// Per-IP rate limit for authentication endpoints.
+const hits = new Map();
+app.use(['/auth/customer', '/auth/staff/login'], (req, res, next) => {
+  const now = Date.now();
+  const arr = (hits.get(req.ip) || []).filter(t => now - t < 60000);
+  arr.push(now);
+  hits.set(req.ip, arr);
+  if (arr.length > 20) return res.status(429).json({ error: 'rate limited' });
+  next();
+});
+
 app.use('/auth', authRouter);
 app.use('/menu', menuRouter);
 app.use('/orders', ordersRouter);
@@ -34,15 +58,11 @@ app.use('/payments', paymentsRouter);
 app.use('/kitchen', kitchenRouter);
 app.use('/reports', reportsRouter);
 
-// naive per-IP rate limit for OTP endpoints (upgrade to Redis limiter at scale)
-const hits = new Map();
-app.use('/auth/customer', (req, res, next) => {
-  const now = Date.now();
-  const arr = (hits.get(req.ip) || []).filter(t => now - t < 60000);
-  arr.push(now);
-  hits.set(req.ip, arr);
-  if (arr.length > 10) return res.status(429).json({ error: 'rate limited' });
-  next();
+app.use((error, _req, res, _next) => {
+  console.error(error);
+  res.status(error.status || 500).json({
+    error: process.env.NODE_ENV === 'production' ? 'internal server error' : error.message
+  });
 });
 
 const server = http.createServer(app);

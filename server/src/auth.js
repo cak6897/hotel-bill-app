@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { query } from './db.js';
 
 const SECRET = () => process.env.JWT_SECRET;
 const TTL = () => Number(process.env.JWT_TTL_SECONDS || 900);
@@ -8,7 +9,7 @@ export function signToken(payload) {
 }
 
 export function requireAuth(roles = null) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : null;
     if (!token) return res.status(401).json({ error: 'missing token' });
@@ -16,6 +17,19 @@ export function requireAuth(roles = null) {
       const claims = jwt.verify(token, SECRET());
       if (roles && !roles.includes(claims.role)) {
         return res.status(403).json({ error: 'forbidden' });
+      }
+      if (claims.role !== 'customer') {
+        if (!claims.staffId || !claims.hotelId) {
+          return res.status(401).json({ error: 'invalid staff token' });
+        }
+        const staff = await query(
+          'SELECT id, role, hotel_id, active FROM staff WHERE id = $1',
+          [claims.staffId]
+        );
+        if (!staff.rows[0]?.active || staff.rows[0].hotel_id !== claims.hotelId ||
+            staff.rows[0].role !== claims.role) {
+          return res.status(401).json({ error: 'staff access revoked' });
+        }
       }
       req.auth = claims;
       next();

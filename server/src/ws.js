@@ -18,7 +18,6 @@ export function attachWs(server) {
       const order = await query('SELECT hotel_id, customer_id FROM orders WHERE id = $1', [orderId]);
       if (!order.rows[0]) { socket.destroy(); return; }
       if (claims.role === 'customer' &&
-          order.rows[0].customer_id !== null &&
           order.rows[0].customer_id !== claims.customerId) {
         socket.destroy();
         return;

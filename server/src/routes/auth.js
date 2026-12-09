@@ -1,12 +1,36 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { query, audit } from '../db.js';
+import { query, audit, withTransaction } from '../db.js';
 import { signToken, signCustomerToken, requireAuth } from '../auth.js';
 
 const router = Router();
+const staffLoginHits = new Map();
 
-// Customer: OTP is sent ONLY on first-ever verification. Afterwards the app
-// keeps a long-lived refresh token, so no SMS cost on repeat visits.
+function hashPin(pin) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.pbkdf2Sync(String(pin), salt, 210000, 32, 'sha256').toString('hex');
+  return `pbkdf2$210000$${salt}$${hash}`;
+}
+
+function verifyPin(pin, stored) {
+  if (typeof stored !== 'string') return false;
+  if (stored.startsWith('pbkdf2$')) {
+    const [, iterationsText, salt, expected] = stored.split('$');
+    const iterations = Number(iterationsText);
+    if (!salt || !expected || !Number.isInteger(iterations)) return false;
+    const actual = crypto.pbkdf2Sync(String(pin), salt, iterations, 32, 'sha256');
+    const expectedBuffer = Buffer.from(expected, 'hex');
+    return expectedBuffer.length === actual.length &&
+      crypto.timingSafeEqual(expectedBuffer, actual);
+  }
+  const legacy = crypto.createHash('sha256')
+    .update(String(pin) + (process.env.JWT_SECRET || '')).digest('hex');
+  const actual = Buffer.from(legacy);
+  const expected = Buffer.from(stored);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+// Customer: OTP verification creates or reopens a customer session.
 router.post('/customer/otp/request', async (req, res) => {
   const phone = String(req.body.phone || '').replace(/\D/g, '');
   if (!/^(\+?91)?[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'invalid phone' });
@@ -26,23 +50,36 @@ router.post('/customer/otp/request', async (req, res) => {
 router.post('/customer/otp/verify', async (req, res) => {
   const phone = String(req.body.phone || '').replace(/\D/g, '').slice(-10);
   const code = String(req.body.code || '');
-  const row = await query('SELECT code_hash, expires_at, attempts FROM otp_codes WHERE phone = $1', [phone]);
-  const otp = row.rows[0];
-  if (!otp || otp.attempts >= 5) return res.status(429).json({ error: 'too many attempts' });
-  const hash = crypto.createHash('sha256').update(code + (process.env.JWT_SECRET || '')).digest('hex');
-  if (otp.code_hash !== hash || new Date(otp.expires_at) < new Date()) {
-    await query('UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1', [phone]);
-    return res.status(401).json({ error: 'invalid otp' });
-  }
-  const cust = await query(
-    `INSERT INTO customers (phone, verified_at) VALUES ($1, now())
-     ON CONFLICT (phone) DO UPDATE SET verified_at = now() RETURNING id`,
-    [phone]
-  );
-  await query('DELETE FROM otp_codes WHERE phone = $1', [phone]);
-  await audit('customer', cust.rows[0].id, 'verified', 'customer', cust.rows[0].id);
-  const token = signCustomerToken(cust.rows[0].id);
-  return res.json({ token, customerId: cust.rows[0].id });
+  const result = await withTransaction(async (client) => {
+    const row = await client.query(
+      'SELECT code_hash, expires_at, attempts FROM otp_codes WHERE phone = $1 FOR UPDATE',
+      [phone]
+    );
+    const otp = row.rows[0];
+    if (!otp || otp.attempts >= 5) {
+      return { status: otp ? 429 : 401, body: { error: otp ? 'too many attempts' : 'invalid otp' } };
+    }
+    const hash = crypto.createHash('sha256')
+      .update(code + (process.env.JWT_SECRET || '')).digest('hex');
+    if (otp.code_hash !== hash || new Date(otp.expires_at) < new Date()) {
+      await client.query(
+        'UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1',
+        [phone]
+      );
+      return { status: 401, body: { error: 'invalid otp' } };
+    }
+    const cust = await client.query(
+      `INSERT INTO customers (phone, verified_at) VALUES ($1, now())
+       ON CONFLICT (phone) DO UPDATE SET verified_at = now() RETURNING id`,
+      [phone]
+    );
+    await client.query('DELETE FROM otp_codes WHERE phone = $1', [phone]);
+    return { status: 200, body: { customerId: cust.rows[0].id } };
+  });
+  if (result.status !== 200) return res.status(result.status).json(result.body);
+  await audit('customer', result.body.customerId, 'verified', 'customer', result.body.customerId);
+  const token = signCustomerToken(result.body.customerId);
+  return res.json({ token, customerId: result.body.customerId });
 });
 
 // Silent re-auth: a still-valid customer token is exchanged for a fresh one
@@ -55,6 +92,13 @@ router.post('/customer/refresh', requireAuth(['customer']), async (req, res) => 
 // Staff login: hotel code + staff PIN. Role is embedded in the JWT.
 router.post('/staff/login', async (req, res) => {
   const { hotelCode, staffId, pin } = req.body;
+  const key = `${req.ip}:${String(staffId || '')}`;
+  const now = Date.now();
+  const attempts = (staffLoginHits.get(key) || []).filter(t => now - t < 15 * 60 * 1000);
+  attempts.push(now);
+  staffLoginHits.set(key, attempts);
+  if (attempts.length > 5) return res.status(429).json({ error: 'too many login attempts' });
+
   const hotel = await query('SELECT id FROM hotels WHERE api_key = $1', [String(hotelCode || '')]);
   if (!hotel.rows[0]) return res.status(401).json({ error: 'invalid hotel code' });
   const staff = await query(
@@ -62,10 +106,14 @@ router.post('/staff/login', async (req, res) => {
     [Number(staffId), hotel.rows[0].id]
   );
   if (!staff.rows[0]) return res.status(401).json({ error: 'invalid staff' });
-  const pinHash = crypto.createHash('sha256').update(String(pin || '') + (process.env.JWT_SECRET || '')).digest('hex');
   const pinRow = await query('SELECT pin_hash FROM staff WHERE id = $1', [staff.rows[0].id]);
-  const ok = crypto.timingSafeEqual(Buffer.from(pinHash), Buffer.from(pinRow.rows[0].pin_hash));
+  const ok = verifyPin(pin, pinRow.rows[0].pin_hash);
   if (!ok) return res.status(401).json({ error: 'invalid pin' });
+  if (!String(pinRow.rows[0].pin_hash).startsWith('pbkdf2$')) {
+    await query('UPDATE staff SET pin_hash = $1 WHERE id = $2',
+      [hashPin(pin), staff.rows[0].id]);
+  }
+  staffLoginHits.delete(key);
   await audit('staff', staff.rows[0].id, 'login', 'hotel', hotel.rows[0].id);
   const token = signToken({ role: staff.rows[0].role, staffId: staff.rows[0].id, hotelId: staff.rows[0].hotel_id });
   return res.json({ token, role: staff.rows[0].role, hotelId: staff.rows[0].hotel_id });
@@ -80,7 +128,7 @@ router.post('/dev/seed', async (_req, res) => {
   const h = await query('INSERT INTO hotels (name, gstin, city, api_key) VALUES ($1,$2,$3,$4) RETURNING id',
     ['Demo Hotel', '08ABCDE1234F1Z5', 'Jaipur', apiKey]);
   const hotelId = h.rows[0].id;
-  const pinHash = crypto.createHash('sha256').update('1234' + (process.env.JWT_SECRET || '')).digest('hex');
+  const pinHash = hashPin('1234');
   const s = await query('INSERT INTO staff (hotel_id, name, pin_hash, role) VALUES ($1,$2,$3,$4) RETURNING id',
     [hotelId, 'Ramesh', pinHash, 'waiter']);
   const c = await query('INSERT INTO staff (hotel_id, name, pin_hash, role) VALUES ($1,$2,$3,$4) RETURNING id',
@@ -103,12 +151,17 @@ router.post('/dev/seed', async (_req, res) => {
 
 async function sendSms(phone, text) {
   const url = process.env.SMS_PROVIDER_URL;
-  if (!url) { console.log(`[sms:dev] ${phone}: ${text}`); return; }   // dev: log, zero cost
-  await fetch(url, {
+  if (!url) {
+    if (process.env.NODE_ENV === 'production') throw new Error('SMS provider is not configured');
+    console.log(`[sms:dev] ${phone}: OTP sent by development provider`);
+    return;
+  }
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Key ${process.env.SMS_PROVIDER_KEY}` },
     body: JSON.stringify({ phone, text })
   });
+  if (!response.ok) throw new Error(`SMS provider returned ${response.status}`);
 }
 
 export { router as authRouter, requireAuth };

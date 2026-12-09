@@ -14,7 +14,13 @@ router.get('/:orderId/upi', requireAuth(['owner', 'manager', 'waiter', 'cashier'
   const orderRow = await query('SELECT hotel_id, customer_id FROM orders WHERE id = $1', [orderId]);
   if (!orderRow.rows[0]) return res.status(404).json({ error: 'order not found' });
   if (req.auth.role === 'customer') {
-    if (orderRow.rows[0].customer_id !== null && orderRow.rows[0].customer_id !== req.auth.customerId) {
+    if (orderRow.rows[0].customer_id === null) {
+      const claimed = await query(
+        'UPDATE orders SET customer_id = $1 WHERE id = $2 AND customer_id IS NULL RETURNING customer_id',
+        [req.auth.customerId, orderId]
+      );
+      if (!claimed.rows[0]) return res.status(409).json({ error: 'order already claimed' });
+    } else if (orderRow.rows[0].customer_id !== req.auth.customerId) {
       return res.status(403).json({ error: 'wrong customer' });
     }
   } else if (orderRow.rows[0].hotel_id !== req.auth.hotelId) {
@@ -69,7 +75,13 @@ router.post('/:orderId/create', requireAuth(['owner', 'manager', 'waiter', 'cash
   const orderRow = await query('SELECT hotel_id, customer_id FROM orders WHERE id = $1', [orderId]);
   if (!orderRow.rows[0]) return res.status(404).json({ error: 'order not found' });
   if (req.auth.role === 'customer') {
-    if (orderRow.rows[0].customer_id !== null && orderRow.rows[0].customer_id !== req.auth.customerId) {
+    if (orderRow.rows[0].customer_id === null) {
+      const claimed = await query(
+        'UPDATE orders SET customer_id = $1 WHERE id = $2 AND customer_id IS NULL RETURNING customer_id',
+        [req.auth.customerId, orderId]
+      );
+      if (!claimed.rows[0]) return res.status(409).json({ error: 'order already claimed' });
+    } else if (orderRow.rows[0].customer_id !== req.auth.customerId) {
       return res.status(403).json({ error: 'wrong customer' });
     }
   } else if (orderRow.rows[0].hotel_id !== req.auth.hotelId) {
