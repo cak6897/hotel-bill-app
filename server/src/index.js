@@ -10,6 +10,7 @@ import { kitchenRouter } from './routes/kitchen.js';
 import { reportsRouter } from './routes/reports.js';
 import { attachWs } from './ws.js';
 import { pool } from './db.js';
+import { startReportScheduler } from './reports.js';
 
 const app = express();
 
@@ -74,6 +75,7 @@ app.use((error, _req, res, _next) => {
 
 const server = http.createServer(app);
 attachWs(server);
+startReportScheduler();
 
 const port = process.env.PORT || 8080;
 server.listen(port, () => console.log(`hotel-bill-server listening on :${port}`));

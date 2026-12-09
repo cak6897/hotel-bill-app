@@ -14,6 +14,17 @@ import androidx.compose.ui.unit.dp
 import com.hotelbill.app.data.*
 import kotlinx.coroutines.launch
 import java.util.UUID
+import android.Manifest
+import android.app.Activity
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import okhttp3.ResponseBody
+import java.io.File
+import java.io.FileOutputStream
 
 // Staff profile: pick table -> add items (prices/GST come from the server
 // menu) -> raise bill. The live state mirrors what the customer sees.
@@ -207,6 +218,10 @@ fun BillSummary(
 fun ReportsPanel(auth: String) {
     var report by remember { mutableStateOf<RevenueReport?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    var autoExported by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         runCatching { ApiClient.api.revenueReport(auth) }
@@ -214,8 +229,69 @@ fun ReportsPanel(auth: String) {
             .onFailure { err = "Report load failed: ${it.message}" }
     }
 
+    LaunchedEffect(report != null) {
+        if (report != null && !autoExported) {
+            val hasPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                autoExported = true
+                listOf("daily", "monthly", "yearly").forEach { period ->
+                    runCatching {
+                        val response = ApiClient.api.exportReport(auth, period)
+                        if (!response.isSuccessful) throw IllegalStateException("Export failed")
+                        val body = response.body() ?: throw IllegalStateException("No CSV returned")
+                        val filename = "${period}-revenue-${System.currentTimeMillis()}.csv"
+                        saveCsvToDownloads(context, filename, body)
+                        filename
+                    }.onSuccess { filename ->
+                        exportStatus = "Automatically saved: $filename"
+                    }.onFailure { exportStatus = "Automatic export failed: ${it.message}" }
+                }
+            }
+        }
+    }
+
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Revenue reports", style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("daily", "monthly", "yearly").forEach { period ->
+                OutlinedButton(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                            context is Activity
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                context,
+                                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                                1001
+                            )
+                            exportStatus = "Storage permission required. Tap Download again."
+                            return@OutlinedButton
+                        }
+                        scope.launch {
+                            runCatching {
+                                val response = ApiClient.api.exportReport(auth, period)
+                                if (!response.isSuccessful) {
+                                    throw IllegalStateException("Export failed: ${response.code()}")
+                                }
+                                val body = response.body()
+                                    ?: throw IllegalStateException("Export returned no CSV")
+                                val filename = "${period}-revenue-${System.currentTimeMillis()}.csv"
+                                saveCsvToDownloads(context, filename, body)
+                                filename
+                            }.onSuccess { filename ->
+                                exportStatus = "Saved to Downloads: $filename"
+                                err = null
+                            }.onFailure { exportStatus = "Download failed: ${it.message}" }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text(period.replaceFirstChar { it.uppercase() }) }
+            }
+        }
+        exportStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         report?.let { r ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -230,6 +306,31 @@ fun ReportsPanel(auth: String) {
             ReportSection("Annual", r.annual)
         }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+fun saveCsvToDownloads(context: android.content.Context, filename: String, body: ResponseBody) {
+    body.byteStream().use { input ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                put(MediaStore.Downloads.MIME_TYPE, "text/csv")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create Downloads file")
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                input.copyTo(output)
+            } ?: throw IllegalStateException("Could not open Downloads file")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+        } else {
+            val directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!directory.exists()) directory.mkdirs()
+            val file = File(directory, filename)
+            FileOutputStream(file).use { output -> input.copyTo(output) }
+        }
     }
 }
 

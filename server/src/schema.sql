@@ -106,6 +106,17 @@ CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity, entity_id);
 
+CREATE TABLE IF NOT EXISTS report_backups (
+  id            BIGSERIAL PRIMARY KEY,
+  hotel_id      INT NOT NULL REFERENCES hotels(id),
+  period_type   TEXT NOT NULL CHECK (period_type IN ('daily','monthly','yearly')),
+  period_bucket TEXT NOT NULL,
+  file_path     TEXT NOT NULL,
+  row_count     INT NOT NULL DEFAULT 0,
+  generated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (hotel_id, period_type, period_bucket)
+);
+
 -- v2: kitchen item states, chef role, direct UPI payments (idempotent)
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS upi_id TEXT;
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ORDERED';

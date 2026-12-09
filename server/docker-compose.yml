@@ -17,6 +17,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://hotel:hotel@db:5432/hotelbill}
+      REPORT_BACKUP_DIR: /app/backups/reports
+    volumes:
+      - report_backups:/app/backups/reports
     ports:
       - "8080:8080"
     depends_on:
@@ -31,3 +34,4 @@ services:
     restart: unless-stopped
 volumes:
   pgdata:
+  report_backups:

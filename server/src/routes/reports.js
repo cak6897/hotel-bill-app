@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../db.js';
 import { requireAuth } from '../auth.js';
+import { generateRevenueReport } from '../reports.js';
 
 const router = Router();
 
@@ -52,6 +53,38 @@ router.get('/revenue', requireAuth(['owner', 'manager']), async (req, res) => {
     monthly: monthly.rows,
     annual: annual.rows
   });
+});
+
+router.get('/export/:period', requireAuth(['owner', 'manager']), async (req, res) => {
+  const period = String(req.params.period).toLower();
+  if (!['daily', 'monthly', 'yearly'].includes(period)) {
+    return res.status(400).json({ error: 'period must be daily, monthly, or yearly' });
+  }
+  const dates = await query(
+    `SELECT current_date::text AS daily,
+            date_trunc('month', now())::date::text AS monthly,
+            date_trunc('year', now())::date::text AS yearly`
+  );
+  const bucket = dates.rows[0][period];
+  const report = await generateRevenueReport(req.auth.hotelId, period, bucket);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${period}-${bucket}.csv"`);
+  res.send(report.csv);
+});
+
+router.post('/generate', requireAuth(['owner', 'manager']), async (req, res) => {
+  const period = String(req.body.period || '').toLower();
+  if (!['daily', 'monthly', 'yearly'].includes(period)) {
+    return res.status(400).json({ error: 'period must be daily, monthly, or yearly' });
+  }
+  const dates = await query(
+    `SELECT current_date::text AS daily,
+            date_trunc('month', now())::date::text AS monthly,
+            date_trunc('year', now())::date::text AS yearly`
+  );
+  const bucket = dates.rows[0][period];
+  const report = await generateRevenueReport(req.auth.hotelId, period, bucket);
+  res.json({ period, bucket, row_count: report.rowCount, backup_saved: true });
 });
 
 export { router as reportsRouter };

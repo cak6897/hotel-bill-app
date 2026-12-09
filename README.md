@@ -76,6 +76,15 @@ category. Existing rows with other categories are migrated to `Lunch`.
   annual breakdowns over PAID payments across every channel. Staff app has
   a Reports toggle for owner/manager.
 
+## CSV revenue exports
+
+- Daily, monthly and yearly reports are generated automatically by the server
+  and backed up under `REPORT_BACKUP_DIR` (Docker volume:
+  `report_backups`).
+- Manager and owner profiles receive and store the latest CSV reports in the
+  Android Downloads directory. Daily, monthly and yearly Downloads buttons
+  are also available in the Reports panel.
+
 ## v2.4 — gr8Appetite rename
 
 App renamed from goodFood to **gr8Appetite** (`applicationId
