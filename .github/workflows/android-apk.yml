@@ -11,6 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Wait until the pushed commit is actually fetchable
+        continue-on-error: true
         run: |
           for i in $(seq 1 60); do
             if git ls-remote --quiet "https://github.com/${GITHUB_REPOSITORY}.git" HEAD >/dev/null 2>&1; then
