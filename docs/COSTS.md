@@ -30,31 +30,36 @@ onboarding, ~90 min/hotel), and the support executive covers escalations.
 
 ## Breakeven math (same engine, much lower bar)
 
-## Pricing v2 (lower entry price, volume-first)
+## Pricing v3 (zero subscription — pure pay-per-use)
 
 | Line | Price |
 |---|---|
 | One-time onboarding (menu digitization, GST setup, staff training) | **₹3,999/hotel** |
-| Monthly subscription (Starter: 1 outlet) | **₹1,999/mo** |
-| Transaction fee | **₹3/order** |
-| Add-ons: GSTR-1 export ₹999/mo, multi-outlet ₹2,499/outlet/mo, e-invoicing ₹1,999/mo | upsell |
+| Monthly subscription | **removed** |
+| Transaction fee | **₹2/order** (only fee — hotels pay for what they use) |
+| Add-ons (optional): GSTR-1 export ₹999/mo, multi-outlet ₹2,499/outlet/mo, e-invoicing ₹1,999/mo | upsell |
 
 **Unit economics per average hotel** (48 app orders/day):
-- Steady month: 1,999 + (48 × 30 × 3) = 1,999 + 4,320 ≈ **₹6,300/mo**, ~₹700 marginal infra cost → **~89% gross margin**.
-- First month adds ₹3,999 onboarding → ≈ ₹10,300 in month one.
+- Steady month: 48 × 30 × 2 = **₹2,880/mo** — no fixed fee, so even a quiet
+  hotel pays almost nothing. ~₹700 marginal infra cost → **~76% gross margin**.
+- First month adds ₹3,999 onboarding → ≈ ₹6,900 in month one.
 
 | Month | Hotels | Revenue | Opex | Cumulative vs ₹2L capex |
 |---|---|---|---|---|
-| 1 | 20 | ₹2.1L | ₹2.0L | –₹1.9L |
-| 2 | 70 | ₹9.4L | ₹2.7L | **+₹4.8L (breakeven + capex recovered in month 2)** |
-| 3 | 150 | ₹18.7L | ₹2.7L | +₹20.8L |
-| 4 | 190 | ₹21.7L | ₹2.7L | **+₹39.8L (profit)** |
+| 1 | 20 | ₹1.4L | ₹2.0L | –₹2.6L |
+| 2 | 70 | ₹4.0L | ₹2.7L | –₹1.3L |
+| 3 | 150 | ₹7.1L | ₹2.7L | **+₹3.1L (breakeven + all capex recovered in month 3)** |
+| 4 | 190 | ₹7.1L | ₹2.7L | **+₹7.5L (profit)** |
 
-Revenue per month = (active × ₹1,999) + (new × ₹3,999) + (app orders × ₹3).
+Revenue per month = (new hotels × ₹3,999) + (app orders × ₹2). With no
+subscription, onboarding fees are the only front-loaded cash; steady-state
+revenue is pure usage.
 
-With ₹2L capex, a 2-person operations team and the lower ₹3,999/₹1,999
-price point, breakeven (cumulative cash ≥ capex) is achieved in **month 2**
-and the business is solidly profitable from month 3 — still comfortably
-ahead of the original 3-month target. The lower price trades ~1 week of
-breakeven timing for a much larger addressable hotel base and faster
-sign-ups.
+**Breakeven month: 3** — with ₹2L capex and the 2-person lean team, all
+capex is recovered during month 3 and the business turns profitable in
+month 4, exactly meeting the original 3-month breakeven target. The trade
+for dropping the subscription: revenue now scales with hotel count and
+order adoption, so hitting ~150 hotels by month 3 (≈5 sign-ups/week) is the
+critical driver; the zero-fixed-fee pitch is also the strongest possible
+sales argument against legacy POS/billing vendors and makes annual-prepay
+add-ons and multi-outlet upsells the margin levers going forward.
