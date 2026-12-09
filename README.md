@@ -35,8 +35,10 @@ Open `android/` in Android Studio, set `API_BASE_URL` in
 - All money in paise (integers). GST rates in basis points (500 = 5%).
 - The **server** computes every total; clients only render.
 - Every bill mutation requires an `Idempotency-Key` header; retries are safe.
-- Customer OTP is required for each new login; the app stores the short-lived
-  JWT locally until the user logs out or it expires.
+- Customer OTP is sent only when the stored token is missing or expired: the
+  app silently refreshes a still-valid token on every app open (customer JWT
+  TTL default 30 days via `CUSTOMER_JWT_TTL_SECONDS`, sliding). No recurring
+  SMS cost for active customers.
 - Every action lands in `audit_log`; every payment in `payments`.
 
 ## v2 additions

@@ -54,8 +54,12 @@ router.post('/:orderId/pay-direct', requireAuth(['owner', 'manager', 'cashier'])
     return res.status(400).json({ error: 'provider must be "upi" or "cash"' });
   }
   const ref = String(req.body.utr || '').trim() || null;   // optional UPI reference
-  res.json(await markOrderPaid(
-    orderId, provider === 'upi' ? 'upi_direct' : 'cash', ref, provider, 'staff', req.auth.staffId));
+  try {
+    res.json(await markOrderPaid(
+      orderId, provider === 'upi' ? 'upi_direct' : 'cash', ref, provider, 'staff', req.auth.staffId));
+  } catch (e) {
+    res.status(409).json({ error: `order is not billable: ${e.message}` });
+  }
 });
 
 // ALTERNATE PATH: Razorpay (vendor gateway). Create a Razorpay order; amount
@@ -149,7 +153,18 @@ router.post('/webhook/razorpay', async (req, res) => {
       `UPDATE payments SET status='PAID', provider_payment_id=$1, method=$2, paid_at=now()
        WHERE provider_ref=$3 AND status='CREATED'`,
       [p.id, p.method, p.order_id]);
-    await markOrderPaid(payment.rows[0].order_id, 'razorpay', p.order_id, p.method, 'system', null);
+    try {
+      await markOrderPaid(payment.rows[0].order_id, 'razorpay', p.order_id, p.method, 'system', null);
+    } catch (e) {
+      // Order became void/billed-out between payment creation and capture:
+      // no-op gracefully (Razorpay retries on 5xx), record why.
+      await query(
+        `UPDATE payments SET status='FAILED', provider_payment_id=$1
+         WHERE id=$2 AND status='CREATED'`,
+        [p.id, payment.rows[0].id]);
+      await audit('system', null, 'webhook_order_not_billable', 'payment',
+        payment.rows[0].id, { provider_ref: p.order_id, reason: String(e.message || e) });
+    }
   } else if (evt.event === 'payment.failed') {
     await query(
       `UPDATE payments SET status='FAILED', provider_payment_id=$1 WHERE provider_ref=$2 AND status='CREATED'`,

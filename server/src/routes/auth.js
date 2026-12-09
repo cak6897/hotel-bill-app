@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { query, audit } from '../db.js';
-import { signToken, requireAuth } from '../auth.js';
+import { signToken, signCustomerToken, requireAuth } from '../auth.js';
 
 const router = Router();
 
@@ -41,8 +41,15 @@ router.post('/customer/otp/verify', async (req, res) => {
   );
   await query('DELETE FROM otp_codes WHERE phone = $1', [phone]);
   await audit('customer', cust.rows[0].id, 'verified', 'customer', cust.rows[0].id);
-  const token = signToken({ role: 'customer', customerId: cust.rows[0].id });
+  const token = signCustomerToken(cust.rows[0].id);
   return res.json({ token, customerId: cust.rows[0].id });
+});
+
+// Silent re-auth: a still-valid customer token is exchanged for a fresh one
+// (sliding window). An expired or invalid token falls back to the OTP flow.
+router.post('/customer/refresh', requireAuth(['customer']), async (req, res) => {
+  await audit('customer', req.auth.customerId, 'token_refresh', 'customer', req.auth.customerId);
+  return res.json({ token: signCustomerToken(req.auth.customerId), customerId: req.auth.customerId });
 });
 
 // Staff login: hotel code + staff PIN. Role is embedded in the JWT.

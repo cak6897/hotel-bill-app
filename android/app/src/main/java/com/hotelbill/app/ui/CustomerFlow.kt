@@ -26,6 +26,16 @@ fun CustomerFlow(session: SessionStore, onDone: () -> Unit) {
     var order by remember { mutableStateOf<OrderState?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    // Silent re-auth: a still-valid token is refreshed on entry (sliding
+    // window). An expired token clears the session and falls back to OTP.
+    LaunchedEffect(Unit) {
+        if (session.token.isNotEmpty() && order == null) {
+            runCatching { ApiClient.api.refreshToken("Bearer ${session.token}") }
+                .onSuccess { session.token = it.token }
+                .onFailure { session.clear(); onDone() }
+        }
+    }
+
     // Live bill subscription: renders only server-pushed state.
     if (order != null && session.token.isNotEmpty()) {
         LaunchedEffect(order!!.order_id) {

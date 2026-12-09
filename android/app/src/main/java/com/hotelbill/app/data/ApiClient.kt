@@ -27,6 +27,9 @@ interface HotelBillApi {
     @POST("auth/customer/otp/verify")
     suspend fun verifyOtp(@Body body: OtpVerifyRequest): OtpVerifyResponse
 
+    @POST("auth/customer/refresh")
+    suspend fun refreshToken(@Header("Authorization") auth: String): OtpVerifyResponse
+
     @POST("auth/staff/login")
     suspend fun staffLogin(@Body body: StaffLoginRequest): StaffLoginResponse
 
