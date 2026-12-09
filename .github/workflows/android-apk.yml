@@ -10,6 +10,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Wait for pushed commit to be readable
+        run: |
+          for i in $(seq 1 60); do
+            if git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | grep -q "${GITHUB_SHA}"; then
+              echo "commit visible after $((i*5))s"; exit 0
+            fi
+            sleep 5
+          done
+          echo "commit ${GITHUB_SHA} never became readable"; exit 1
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
