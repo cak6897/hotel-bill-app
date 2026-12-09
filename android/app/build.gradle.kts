@@ -10,7 +10,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.hotelbill.app"
+        applicationId = "com.rightventures.goodfood"
         minSdk = 24            // Android 7.0+ (~98% of active devices)
         targetSdk = 35
         versionCode = 1

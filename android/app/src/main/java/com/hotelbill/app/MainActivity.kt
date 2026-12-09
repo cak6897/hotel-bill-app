@@ -18,26 +18,34 @@ import com.hotelbill.app.data.StaffLoginRequest
 import com.hotelbill.app.ui.CustomerFlow
 import com.hotelbill.app.ui.KitchenFlow
 import com.hotelbill.app.ui.StaffFlow
+import com.hotelbill.app.ui.WelcomeScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainViewModel : ViewModel() {
-    val role = MutableStateFlow("select")
+    val role = MutableStateFlow("welcome")
     val error = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
     lateinit var session: SessionStore
+    private var pendingRole = "select"
 
     fun init(context: android.content.Context) {
         if (!::session.isInitialized) {
             session = SessionStore(context.applicationContext)
-            if (session.token.isNotEmpty()) {
-                role.value = when (session.role) {
+            pendingRole = if (session.token.isEmpty()) {
+                "select"
+            } else {
+                when (session.role) {
                     "customer" -> "customer"
                     "chef" -> "chef"
                     else -> "staff"
                 }
             }
         }
+    }
+
+    fun finishWelcome() {
+        role.value = pendingRole
     }
 
     fun staffLogin(hotelCode: String, staffId: String, pin: String) {
@@ -67,6 +75,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val role by vm.role.collectAsState()
                 when (role) {
+                    "welcome" -> WelcomeScreen(onDone = { vm.finishWelcome() })
                     "customer" -> CustomerFlow(session = vm.session, onDone = { vm.role.value = "select" })
                     "staff" -> StaffFlow(session = vm.session, onDone = { vm.role.value = "select" })
                     "chef" -> KitchenFlow(session = vm.session, onDone = { vm.role.value = "select" })
@@ -89,7 +98,7 @@ fun RoleSelect(vm: MainViewModel) {
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {
-        Text("HotelBill", style = MaterialTheme.typography.headlineMedium)
+        Text("goodFood", style = MaterialTheme.typography.headlineMedium)
         Text("Customer? Scan the QR on your table to open your live bill.")
         Button(onClick = { vm.role.value = "customer" }, modifier = Modifier.fillMaxWidth()) {
             Text("I am a customer")

@@ -1,13 +1,16 @@
-# HotelBill — live-billing app for hotels (India)
+# goodFood — live-billing app for hotels (India)
 
-Two-profile Android app + centralised server. Staff feed menu prices and GST
-rates and raise bills; customers watch their bill update in real time and pay
-online. Built for a single-city rollout.
+© RightVentures India Pvt Ltd, 2027. All rights reserved.
+
+Three-profile Android app (staff, customer, kitchen chef) + centralised server.
+Staff feed menu prices and GST rates and raise bills; customers watch their bill
+update in real time and pay via the hotel's UPI QR, cash, or Razorpay. Built for
+a single-city rollout.
 
 ```
 hotel-bill-app/
 ├── server/        Node.js + PostgreSQL + WebSocket central server
-├── android/       Kotlin + Jetpack Compose app (staff + customer profiles)
+├── android/       Kotlin + Jetpack Compose app (staff + customer + chef profiles)
 └── docs/          infrastructure, rollout, costs
 ```
 
@@ -70,3 +73,15 @@ category. Existing rows with other categories are migrated to `Lunch`.
   this month / this year totals plus daily (7-day), monthly (6-month) and
   annual breakdowns over PAID payments across every channel. Staff app has
   a Reports toggle for owner/manager.
+
+## v2.3 — goodFood rebrand
+
+- App renamed to **goodFood** (`applicationId com.rightventures.goodfood`,
+  namespace unchanged at `com.hotelbill.app`). Launcher icons and the new
+  welcome/splash screen carry the custom goodFood mark: a steaming bowl on a
+  green gradient disc, drawn as a vector-style Compose `Canvas` so it stays
+  crisp at every size.
+- Welcome screen shows the goodFood wordmark ("good" cream / "Food" amber),
+  the tagline *"Live bills. Happy plates."* and the copyright
+  **© RightVentures India Pvt Ltd, 2027**. Returning sessions land straight
+  in their role (customer / staff / chef) after the splash.
