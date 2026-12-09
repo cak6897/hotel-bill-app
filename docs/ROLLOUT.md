@@ -15,7 +15,7 @@
 ## Weeks 3–4 — soft launch
 - [ ] Release app on Play (production, staged 20%).
 - [ ] Sign first 10 paid hotels: ₹10,000 onboarding + ₹4,999/mo + ₹3/order.
-- [ ] Hire 2 field onboarding execs (they pay for themselves immediately).
+- [ ] Hire 1 field sales executive who also runs hotel onboarding (menus + training on the same visit).
 - [ ] Weekly restore drill + OWASP top-10 scan on the API.
 
 ## Months 2–3 — scale to 150 hotels

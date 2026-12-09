@@ -29,7 +29,7 @@ Production hardening checklist (before launch):
 
 ## B. Hotel side (client premises)
 
-Per hotel, one-time setup (~90 minutes by the onboarding exec):
+Per hotel, one-time setup (~90 minutes by the field sales executive):
 1. **Wi-Fi check** — app works on hotel guest Wi-Fi and 4G; no fixed IP needed.
 2. **2 staff devices** — waiter phone (Android 7+) signed in via hotel code +
    staff PIN; optional manager tablet.

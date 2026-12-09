@@ -12,17 +12,21 @@
 | Legal: DPDP consent text, hotel T&Cs (Razorpay/MSG91 DPAs cover most) | 37,000 |
 | **Total** | **≈ ₹2,00,000** |
 
-## OPEX — monthly: ≈ ₹4,10,000
+## OPEX — monthly: ≈ ₹2,70,000 (lean team)
 
 | Item | ₹/mo |
 |---|---|
 | Server (box + TLS + Cloudflare + backups) | 7,000 |
 | SMS (first-time OTP only, ~5k new customers/mo) | 1,000 |
 | Razorpay MDR (~2%, passed to hotel or absorbed) | variable |
-| Onboarding execs ×2 | 1,40,000 |
-| Support + field sales ×2 | 2,00,000 |
+| Field sales executive ×1 (also runs hotel onboarding) | 1,00,000 |
+| Support executive ×1 | 1,00,000 |
 | Accounting + misc | 60,000 |
-| **Total (fixed)** | **≈ ₹4,08,000** |
+| **Total (fixed)** | **≈ ₹2,68,000** |
+
+No separate onboarding team: the field sales executive handles menu
+digitization and staff training during the same visit (app-driven
+onboarding, ~90 min/hotel), and the support executive covers escalations.
 
 ## Breakeven math (same engine, much lower bar)
 
@@ -31,11 +35,11 @@ app orders/day) → ~₹9,300/mo steady, ₹19,300 in month one.
 
 | Month | Hotels | Revenue | Opex | Cumulative vs ₹2L capex |
 |---|---|---|---|---|
-| 1 | 20 | ₹3.9L | ₹2.5L | –₹0.6L |
-| 2 | 70 | ₹10.5L | ₹4.1L | **+₹3.8L (breakeven mid-month 2)** |
-| 3 | 150 | ₹18.8L | ₹4.1L | +₹18.5L |
-| 4 | 190 | ₹19.0L | ₹4.1L | **+₹33L (profit, all capex recovered)** |
+| 1 | 20 | ₹3.9L | ₹2.0L | –₹0.1L (breakeven within month 1) |
+| 2 | 70 | ₹10.5L | ₹2.7L | **+₹7.7L (all capex recovered)** |
+| 3 | 150 | ₹18.8L | ₹2.7L | +₹23.8L |
+| 4 | 190 | ₹19.0L | ₹2.7L | **+₹40.1L (profit)** |
 
-With ₹2L capex and 20 pilot hotels live in month 1, all capex is recovered
-during month 2 and the business is solidly profitable from month 3 — beating
-the original 3-month breakeven target with a large margin of safety.
+With ₹2L capex, a 2-person operations team and 20 pilot hotels live in
+month 1, breakeven lands inside month 1 and all capex is recovered during
+month 2 — comfortably ahead of the original 3-month target.
