@@ -13,8 +13,8 @@ android {
         applicationId = "com.gr8holdings.gr8appetite"
         minSdk = 24            // Android 7.0+ (~98% of active devices)
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 24
+        versionName = "2.4.0"
         buildConfigField("String", "API_BASE_URL", "\"https://api.your-domain.in\"")
     }
 
