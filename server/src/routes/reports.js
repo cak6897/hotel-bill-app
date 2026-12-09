@@ -56,7 +56,7 @@ router.get('/revenue', requireAuth(['owner', 'manager']), async (req, res) => {
 });
 
 router.get('/export/:period', requireAuth(['owner', 'manager']), async (req, res) => {
-  const period = String(req.params.period).toLower();
+  const period = String(req.params.period).toLowerCase();
   if (!['daily', 'monthly', 'yearly'].includes(period)) {
     return res.status(400).json({ error: 'period must be daily, monthly, or yearly' });
   }
@@ -69,11 +69,11 @@ router.get('/export/:period', requireAuth(['owner', 'manager']), async (req, res
   const report = await generateRevenueReport(req.auth.hotelId, period, bucket);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${period}-${bucket}.csv"`);
-  res.send(report.csv);
+  res.send('\ufeff' + report.csv);
 });
 
 router.post('/generate', requireAuth(['owner', 'manager']), async (req, res) => {
-  const period = String(req.body.period || '').toLower();
+  const period = String(req.body.period || '').toLowerCase();
   if (!['daily', 'monthly', 'yearly'].includes(period)) {
     return res.status(400).json({ error: 'period must be daily, monthly, or yearly' });
   }

@@ -9,7 +9,11 @@ export function signToken(payload) {
 }
 
 export function signCustomerToken(customerId) {
-  return signToken({ role: 'customer', customerId });
+  return jwt.sign(
+    { role: 'customer', customerId },
+    SECRET(),
+    { expiresIn: Number(process.env.CUSTOMER_JWT_TTL_SECONDS || 2592000) }
+  );
 }
 
 export function requireAuth(roles = null) {
